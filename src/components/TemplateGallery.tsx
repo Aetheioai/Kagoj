@@ -1,5 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Code2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Code2,
+  Eye,
+  Maximize2,
+  Minimize2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
 import {
   AppMode,
   BiodataData,
@@ -140,9 +153,15 @@ export function TemplateGallery({
   const L = LABELS[language];
   const isBn = language === 'bn';
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [previewTemplateId, setPreviewTemplateId] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [previewZoom, setPreviewZoom] = useState<'fit' | number>('fit');
+  const [fitScale, setFitScale] = useState<number>(0.85);
+  const previewStageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setActiveCategory('all');
+    setPreviewTemplateId(null);
   }, [mode]);
 
   const templates = useMemo(() => getTemplatesForMode(mode), [mode]);
@@ -251,6 +270,58 @@ export function TemplateGallery({
   const isWidePoster =
     mode === 'poster' &&
     (posterSpec.id === 'a4-landscape' || posterSpec.id === '16:9');
+
+  const previewIndex = useMemo(
+    () => (previewTemplateId ? filtered.findIndex((t) => t.id === previewTemplateId) : -1),
+    [filtered, previewTemplateId]
+  );
+  const previewTemplate = useMemo(
+    () => (previewTemplateId ? getTemplateById(mode, previewTemplateId) : null),
+    [mode, previewTemplateId]
+  );
+
+  const openPreview = (id: string, startFullscreen = false) => {
+    setPreviewTemplateId(id);
+    setIsFullscreen(startFullscreen);
+    setPreviewZoom('fit');
+  };
+
+  useEffect(() => {
+    if (!previewTemplateId) return;
+    const el = previewStageRef.current;
+    if (!el) return;
+    const updateScale = () => {
+      const pad = window.innerWidth < 640 ? 24 : 56;
+      const availW = Math.max(240, el.clientWidth - pad);
+      const next = Math.min(1.15, availW / thumbWidth);
+      setFitScale(next);
+    };
+    updateScale();
+    const ro = new ResizeObserver(updateScale);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [previewTemplateId, isFullscreen, thumbWidth]);
+
+  useEffect(() => {
+    if (!previewTemplateId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (isFullscreen) {
+          setIsFullscreen(false);
+        } else {
+          setPreviewTemplateId(null);
+        }
+      } else if (e.key === 'ArrowLeft' && previewIndex > 0) {
+        setPreviewTemplateId(filtered[previewIndex - 1].id);
+      } else if (e.key === 'ArrowRight' && previewIndex >= 0 && previewIndex < filtered.length - 1) {
+        setPreviewTemplateId(filtered[previewIndex + 1].id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewTemplateId, isFullscreen, previewIndex, filtered]);
+
+  const effectivePreviewScale = previewZoom === 'fit' ? fitScale : previewZoom;
 
   return (
     <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-28 space-y-5 sm:space-y-6">
@@ -428,6 +499,19 @@ export function TemplateGallery({
                     <Check className="w-3.5 h-3.5" />
                   </div>
                 )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openPreview(tpl.id, false);
+                  }}
+                  title={isBn ? 'বড় করে প্রিভিউ দেখুন' : 'Preview template'}
+                  aria-label={isBn ? 'বড় করে প্রিভিউ দেখুন' : 'Preview template'}
+                  className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-[#24211d]/85 text-[#fffdf8] text-[11px] font-semibold inline-flex items-center gap-1 shadow opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer hover:bg-[#1e5645]"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  <span>{isBn ? 'প্রিভিউ' : 'Preview'}</span>
+                </button>
               </div>
 
               <div className="px-0.5 space-y-1 flex-1 flex flex-col justify-between">
@@ -447,6 +531,19 @@ export function TemplateGallery({
                 </div>
 
                 <div className="pt-2 mt-1 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openPreview(tpl.id, false);
+                    }}
+                    title={isBn ? 'প্রিভিউ দেখুন' : 'Preview template'}
+                    className="py-1.5 px-2.5 text-[11px] sm:text-xs font-bold rounded-lg border border-[#3a3630]/35 bg-[#fffdf8] text-[#24211d] hover:border-[#24211d] hover:bg-[#f3ede0] inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span className="hidden min-[440px]:inline">{isBn ? 'প্রিভিউ' : 'Preview'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={(e) => {
@@ -518,6 +615,262 @@ export function TemplateGallery({
           </button>
         </div>
       </div>
+
+      {/* Template Preview & Full-Screen Modal */}
+      {previewTemplate && (
+        <div
+          className={`fixed inset-0 z-50 bg-[#1a1815]/80 backdrop-blur-sm flex items-center justify-center ${
+            isFullscreen ? 'p-0' : 'p-2 sm:p-5'
+          }`}
+          role="dialog"
+          aria-modal="true"
+          aria-label={isBn ? previewTemplate.nameBn : previewTemplate.name}
+          onClick={() => setPreviewTemplateId(null)}
+        >
+          <div
+            className={`bg-[#fffdf8] border border-[#24211d]/30 shadow-2xl flex flex-col overflow-hidden ${
+              isFullscreen
+                ? 'w-screen h-screen rounded-none'
+                : 'w-full max-w-6xl h-[92vh] rounded-2xl'
+            }`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-3.5 sm:px-5 py-3 border-b border-[#3a3630]/20 bg-[#faf7f0] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="w-3 h-3 rounded-full shrink-0 border border-black/15"
+                  style={{ backgroundColor: previewTemplate.accent }}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm sm:text-base font-bold text-[#24211d] truncate">
+                      {isBn ? previewTemplate.nameBn : previewTemplate.name}
+                    </h2>
+                    {previewIndex >= 0 && (
+                      <span className="text-[11px] font-semibold text-[#6f685e] bg-[#f3ede0] px-2 py-0.5 rounded-full shrink-0">
+                        {isBn
+                          ? `${toBanglaDigits(previewIndex + 1)} / ${toBanglaDigits(filtered.length)}`
+                          : `${previewIndex + 1} / ${filtered.length}`}
+                      </span>
+                    )}
+                  </div>
+                  <p className="hidden sm:block text-xs text-[#5c564d] truncate max-w-xl">
+                    {isBn ? previewTemplate.descriptionBn : previewTemplate.description}
+                  </p>
+                </div>
+              </div>
+
+              {/* Preview Controls: Page Format, Zoom, Full Screen, Close */}
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {supportsPageFormatToggle && (
+                  <div className="hidden md:inline-flex p-0.5 bg-[#f3ede0] border border-[#3a3630]/35 rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => onChangePageFormat('1-page')}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-md cursor-pointer transition-colors ${
+                        pageFormat === '1-page'
+                          ? 'bg-[#24211d] text-[#fffdf8]'
+                          : 'text-[#5c564d] hover:text-[#24211d]'
+                      }`}
+                    >
+                      {L.ui.onePageLabel}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangePageFormat('2-page')}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-md cursor-pointer transition-colors ${
+                        pageFormat === '2-page'
+                          ? 'bg-[#24211d] text-[#fffdf8]'
+                          : 'text-[#5c564d] hover:text-[#24211d]'
+                      }`}
+                    >
+                      {L.ui.twoPageLabel}
+                    </button>
+                  </div>
+                )}
+
+                <div className="inline-flex items-center bg-[#f3ede0] border border-[#3a3630]/35 rounded-lg p-0.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewZoom((z) => {
+                        const curr = z === 'fit' ? fitScale : z;
+                        return Math.max(0.45, Number((curr - 0.15).toFixed(2)));
+                      })
+                    }
+                    title={isBn ? 'ছোট করুন' : 'Zoom out'}
+                    className="p-1.5 text-[#24211d] hover:bg-white/70 rounded-md cursor-pointer"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewZoom((z) => (z === 'fit' ? 1 : 'fit'))}
+                    className="px-2 py-1 text-[11px] font-bold text-[#24211d] hover:bg-white/70 rounded-md cursor-pointer min-w-[48px] text-center"
+                    title={isBn ? 'ফিট বা ১০০% করুন' : 'Toggle Fit / 100%'}
+                  >
+                    {previewZoom === 'fit'
+                      ? isBn
+                        ? 'ফিট'
+                        : 'Fit'
+                      : `${Math.round(effectivePreviewScale * 100)}%`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewZoom((z) => {
+                        const curr = z === 'fit' ? fitScale : z;
+                        return Math.min(1.5, Number((curr + 0.15).toFixed(2)));
+                      })
+                    }
+                    title={isBn ? 'বড় করুন' : 'Zoom in'}
+                    className="p-1.5 text-[#24211d] hover:bg-white/70 rounded-md cursor-pointer"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen((v) => !v)}
+                  title={
+                    isFullscreen
+                      ? isBn
+                        ? 'ফুলস্ক্রিন বন্ধ করুন'
+                        : 'Exit full screen'
+                      : isBn
+                      ? 'ফুলস্ক্রিন দেখুন'
+                      : 'Full screen'
+                  }
+                  className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    isFullscreen
+                      ? 'bg-[#24211d] text-[#fffdf8] border-[#24211d]'
+                      : 'bg-[#fffdf8] text-[#24211d] border-[#3a3630]/35 hover:border-[#24211d]'
+                  }`}
+                >
+                  {isFullscreen ? (
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {isFullscreen
+                      ? isBn
+                        ? 'স্বাভাবিক'
+                        : 'Exit Full'
+                      : isBn
+                      ? 'ফুলস্ক্রিন'
+                      : 'Full Screen'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPreviewTemplateId(null)}
+                  title={isBn ? 'বন্ধ করুন' : 'Close preview'}
+                  aria-label={isBn ? 'বন্ধ করুন' : 'Close preview'}
+                  className="p-1.5 rounded-lg border border-[#3a3630]/35 bg-[#fffdf8] text-[#24211d] hover:bg-[#f3ede0] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Preview Stage */}
+            <div
+              ref={previewStageRef}
+              className="flex-1 overflow-auto sketch-desk relative flex justify-center items-start py-5 sm:py-8 px-3 sm:px-6"
+            >
+              <div
+                className="relative shrink-0 shadow-[0_14px_40px_rgba(24,22,18,0.22)] border border-[#24211d]/15 bg-white"
+                style={{
+                  width: `${Math.round(thumbWidth * effectivePreviewScale)}px`,
+                  minHeight: `${Math.round(thumbHeight * effectivePreviewScale)}px`,
+                }}
+              >
+                <div
+                  className="origin-top-left"
+                  style={{
+                    width: `${thumbWidth}px`,
+                    transform: `scale(${effectivePreviewScale})`,
+                  }}
+                >
+                  <DocumentRenderer
+                    mode={mode}
+                    templateId={previewTemplate.id}
+                    language={language}
+                    customization={{ ...customization, accentColor: '' }}
+                    pageFormat={pageFormat}
+                    cv={previewCV}
+                    biodata={getThumbnailBiodata(previewTemplate.id)}
+                    jobApp={previewJobApp}
+                    officeLetter={previewOfficeLetter}
+                    poster={getThumbnailPoster(previewTemplate.category)}
+                    invoice={previewInvoice}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-3.5 sm:px-5 py-3 border-t border-[#3a3630]/20 bg-[#faf7f0] flex items-center justify-between gap-2.5 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={previewIndex <= 0}
+                  onClick={() => {
+                    if (previewIndex > 0) setPreviewTemplateId(filtered[previewIndex - 1].id);
+                  }}
+                  className="px-2.5 sm:px-3 py-2 text-xs font-bold rounded-lg border border-[#3a3630]/35 bg-[#fffdf8] text-[#24211d] hover:border-[#24211d] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span className="hidden sm:inline">{isBn ? 'আগেরটি' : 'Previous'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={previewIndex < 0 || previewIndex >= filtered.length - 1}
+                  onClick={() => {
+                    if (previewIndex >= 0 && previewIndex < filtered.length - 1) {
+                      setPreviewTemplateId(filtered[previewIndex + 1].id);
+                    }
+                  }}
+                  className="px-2.5 sm:px-3 py-2 text-xs font-bold rounded-lg border border-[#3a3630]/35 bg-[#fffdf8] text-[#24211d] hover:border-[#24211d] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <span className="hidden sm:inline">{isBn ? 'পরেরটি' : 'Next'}</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectTemplate(previewTemplate.id);
+                    setPreviewTemplateId(null);
+                  }}
+                  className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold rounded-lg border border-[#3a3630]/40 bg-[#fffdf8] text-[#24211d] hover:border-[#24211d] cursor-pointer"
+                >
+                  {isBn ? 'শুধু সিলেক্ট করুন' : 'Select'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = previewTemplate.id;
+                    setPreviewTemplateId(null);
+                    onSelectTemplate(id);
+                    onContinueToEditor(id);
+                  }}
+                  className="sketch-btn px-4 sm:px-5 py-2 text-xs sm:text-sm font-bold bg-[#1e5645] text-[#fffdf8] inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>{isBn ? 'এই টেমপ্লেট ব্যবহার করুন' : 'Use This Template'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

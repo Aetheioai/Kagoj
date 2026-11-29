@@ -1,4 +1,5 @@
 import React from 'react';
+import { Phone } from 'lucide-react';
 import {
   BiodataData,
   DEFAULT_BIODATA_SECTION_ORDER,
@@ -286,9 +287,11 @@ export function BiodataTemplateRenderer({
     if (!showPhoto) return null;
     return (
       <div
-        className="shrink-0 p-1 bg-white shadow-xs"
+        className="shrink-0 p-1 bg-white shadow-sm"
         style={{
           border: `1.5px solid ${frameColor}`,
+          outline: isMono ? 'none' : `1px solid ${frameColor}40`,
+          outlineOffset: '2px',
           borderRadius:
             photoShape === 'circle' ? '9999px' : photoShape === 'rounded' ? '12px' : '2px',
         }}
@@ -314,13 +317,17 @@ export function BiodataTemplateRenderer({
     bordered = false
   ) => (
     <div
-      className={bordered ? 'divide-y divide-neutral-200/80' : 'space-y-1.5'}
+      className={bordered ? 'divide-y divide-neutral-200/80' : 'space-y-1'}
       style={{ fontSize: baseTextSize }}
     >
       {rows.map(([k, v]) => (
         <div
           key={k}
-          className={`grid gap-2 a4-avoid-break ${bordered ? 'py-1.5 px-3' : 'leading-[1.54]'}`}
+          className={`grid gap-2 a4-avoid-break ${
+            bordered
+              ? 'py-1.5 px-3'
+              : 'leading-[1.52] pb-1 border-b border-dotted border-neutral-200/85 last:border-b-0 last:pb-0'
+          }`}
           style={{ gridTemplateColumns: `${labelWidth} 10px 1fr` }}
         >
           <span className="font-semibold text-neutral-700">{k}</span>
@@ -399,7 +406,14 @@ export function BiodataTemplateRenderer({
               )}
             </div>
             {(hasText(edu.passingYear) || hasText(edu.result)) && (
-              <span className="text-neutral-600 tabular-nums shrink-0 font-medium" style={{ fontSize: fs(11) }}>
+              <span
+                className="tabular-nums shrink-0 font-semibold px-2 py-0.5 rounded"
+                style={{
+                  fontSize: fs(10.6),
+                  backgroundColor: isMono ? 'transparent' : secondary,
+                  color: isMono ? '#3f3f46' : accent,
+                }}
+              >
                 {[
                   edu.passingYear,
                   hasText(edu.result)
@@ -518,12 +532,13 @@ export function BiodataTemplateRenderer({
     ) {
       return (
         <h2
-          className="font-bold py-1.5 px-3 mb-2.5 border-b"
+          className="font-bold py-1.5 px-3 mb-2.5 border-b border-l-[3.5px] rounded-r-sm"
           style={{
             backgroundColor: secondary,
             color: accent,
-            borderColor: `${accent}35`,
-            fontSize: fs(12.8),
+            borderBottomColor: `${accent}30`,
+            borderLeftColor: accent,
+            fontSize: fs(12.6),
           }}
         >
           {title}
@@ -756,17 +771,22 @@ export function BiodataTemplateRenderer({
         return (
           <section
             key="guardian"
-            className={`a4-avoid-break ${isOnePage ? 'p-3' : 'p-4'} border ${roundedWrap ? 'rounded-xl' : ''}`}
+            className={`a4-avoid-break ${isOnePage ? 'p-3' : 'p-4'} border ${
+              roundedWrap ? 'rounded-xl' : 'rounded-r-md'
+            }`}
             style={{
               backgroundColor: isMono ? '#ffffff' : secondary,
-              borderColor: isMono ? '#27272a' : `${accent}45`,
+              borderColor: isMono ? '#27272a' : `${accent}38`,
+              borderLeftWidth: '4px',
+              borderLeftColor: isMono ? '#111111' : accent,
             }}
           >
             <div
-              className="font-bold uppercase tracking-[0.09em] mb-1.5"
-              style={{ color: isMono ? '#111111' : accent, fontSize: fs(11.8) }}
+              className="font-bold uppercase tracking-[0.09em] mb-1.5 inline-flex items-center gap-1.5"
+              style={{ color: isMono ? '#111111' : accent, fontSize: fs(11.6) }}
             >
-              {L.guardianContact}
+              <Phone size={12} aria-hidden="true" />
+              <span>{L.guardianContact}</span>
             </div>
             {isOnePage ? (
               <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1" style={{ fontSize: baseTextSize }}>
@@ -1405,6 +1425,20 @@ export function BiodataTemplateRenderer({
             {(hasText(data.occupation) || hasText(data.workplace)) && (
               <p className="text-neutral-700 mt-1 font-medium" style={{ fontSize: fs(12.2) }}>
                 {[data.occupation, data.workplace].filter(hasText).join(' · ')}
+              </p>
+            )}
+            {(hasText(ageDisplay) || hasText(data.height) || hasText(data.presentAddress)) && !isWhatsApp && (
+              <p
+                className="mt-1.5 inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-neutral-600"
+                style={{ fontSize: fs(10.8) }}
+              >
+                {[
+                  hasText(ageDisplay) ? `${L.age}: ${ageDisplay}` : '',
+                  hasText(data.height) ? `${L.height}: ${data.height}` : '',
+                  hasText(data.presentAddress) ? data.presentAddress : '',
+                ]
+                  .filter(hasText)
+                  .join(' · ')}
               </p>
             )}
             {hasText(data.presentAddress) && isWhatsApp && (
