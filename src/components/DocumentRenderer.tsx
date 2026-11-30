@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, memo } from 'react';
 import {
   AppMode,
   BiodataData,
@@ -11,8 +11,18 @@ import {
   PageFormat,
   PosterData,
 } from '../types/builder';
-import { CVTemplateRenderer } from './templates/CVTemplates';
-import { BiodataTemplateRenderer } from './templates/BiodataTemplates';
+
+const LazyCVRenderer = lazy(() =>
+  import('./templates/CVTemplates').then((m) => ({
+    default: m.CVTemplateRenderer,
+  }))
+);
+
+const LazyBiodataRenderer = lazy(() =>
+  import('./templates/BiodataTemplates').then((m) => ({
+    default: m.BiodataTemplateRenderer,
+  }))
+);
 
 const LazyJobAppRenderer = lazy(() =>
   import('./templates/JobAppTemplates').then((m) => ({
@@ -52,7 +62,7 @@ export interface DocumentRendererProps {
   invoice: InvoiceData;
 }
 
-export function DocumentRenderer({
+export const DocumentRenderer = memo(function DocumentRenderer({
   mode,
   templateId,
   language,
@@ -65,70 +75,86 @@ export function DocumentRenderer({
   poster,
   invoice,
 }: DocumentRendererProps) {
-  if (mode === 'cv') {
-    return (
-      <CVTemplateRenderer
-        data={cv}
-        templateId={templateId}
-        language={language}
-        customization={customization}
-        pageFormat={pageFormat || '2-page'}
-      />
-    );
-  }
-
-  if (mode === 'biodata') {
-    return (
-      <BiodataTemplateRenderer
-        data={biodata}
-        templateId={templateId}
-        language={language}
-        customization={customization}
-        pageFormat={pageFormat || '2-page'}
-      />
-    );
-  }
-
   const fallback = (
-    <div className="a4-sheet flex items-center justify-center bg-white text-sm text-[#6f685e]">
-      {language === 'bn' ? 'টেমপ্লেট লোড হচ্ছে...' : 'Loading template...'}
+    <div className="a4-sheet flex flex-col justify-between p-12 bg-white">
+      <div className="space-y-6 animate-pulse">
+        <div className="flex items-start justify-between gap-6">
+          <div className="space-y-2.5 flex-1">
+            <div className="h-7 w-56 bg-[#f0ece4] rounded" />
+            <div className="h-4 w-72 bg-[#f5f2eb] rounded" />
+          </div>
+          <div className="w-20 h-24 bg-[#f0ece4] rounded" />
+        </div>
+        <div className="h-px bg-[#eae5dc]" />
+        <div className="space-y-3">
+          <div className="h-3.5 w-36 bg-[#ece7de] rounded" />
+          <div className="h-3 w-full bg-[#f5f2eb] rounded" />
+          <div className="h-3 w-11/12 bg-[#f5f2eb] rounded" />
+          <div className="h-3 w-4/5 bg-[#f5f2eb] rounded" />
+        </div>
+        <div className="space-y-3 pt-4">
+          <div className="h-3.5 w-44 bg-[#ece7de] rounded" />
+          <div className="h-3 w-full bg-[#f5f2eb] rounded" />
+          <div className="h-3 w-10/12 bg-[#f5f2eb] rounded" />
+        </div>
+      </div>
     </div>
   );
 
   return (
-    <Suspense fallback={fallback}>
-      {mode === 'job_app' && (
-        <LazyJobAppRenderer
-          data={jobApp}
-          templateId={templateId}
-          language={language}
-          customization={customization}
-        />
-      )}
-      {mode === 'office_letter' && (
-        <LazyOfficeLetterRenderer
-          data={officeLetter}
-          templateId={templateId}
-          language={language}
-          customization={customization}
-        />
-      )}
-      {mode === 'poster' && (
-        <LazyPosterRenderer
-          data={poster}
-          templateId={templateId}
-          language={language}
-          customization={customization}
-        />
-      )}
-      {mode === 'invoice' && (
-        <LazyInvoiceRenderer
-          data={invoice}
-          templateId={templateId}
-          language={language}
-          customization={customization}
-        />
-      )}
-    </Suspense>
+    <div data-doc-lang={language} className="contents">
+      <Suspense fallback={fallback}>
+        {mode === 'cv' && (
+          <LazyCVRenderer
+            data={cv}
+            templateId={templateId}
+            language={language}
+            customization={customization}
+            pageFormat={pageFormat || '2-page'}
+          />
+        )}
+        {mode === 'biodata' && (
+          <LazyBiodataRenderer
+            data={biodata}
+            templateId={templateId}
+            language={language}
+            customization={customization}
+            pageFormat={pageFormat || '2-page'}
+          />
+        )}
+        {mode === 'job_app' && (
+          <LazyJobAppRenderer
+            data={jobApp}
+            templateId={templateId}
+            language={language}
+            customization={customization}
+          />
+        )}
+        {mode === 'office_letter' && (
+          <LazyOfficeLetterRenderer
+            data={officeLetter}
+            templateId={templateId}
+            language={language}
+            customization={customization}
+          />
+        )}
+        {mode === 'poster' && (
+          <LazyPosterRenderer
+            data={poster}
+            templateId={templateId}
+            language={language}
+            customization={customization}
+          />
+        )}
+        {mode === 'invoice' && (
+          <LazyInvoiceRenderer
+            data={invoice}
+            templateId={templateId}
+            language={language}
+            customization={customization}
+          />
+        )}
+      </Suspense>
+    </div>
   );
-}
+});

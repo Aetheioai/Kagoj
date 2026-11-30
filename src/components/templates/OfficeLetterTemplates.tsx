@@ -17,7 +17,7 @@ interface OfficeLetterRendererProps {
 
 const DISPLAY_SERIF = '"Cormorant Garamond", "Noto Serif Bengali", Georgia, serif';
 
-export function OfficeLetterTemplateRenderer({
+export const OfficeLetterTemplateRenderer = React.memo(function OfficeLetterTemplateRenderer({
   data,
   templateId,
   language,
@@ -441,7 +441,7 @@ export function OfficeLetterTemplateRenderer({
     if (!isShown('signature')) return null;
     const alignRight = isNotice;
     return (
-      <section className={`a4-avoid-break pt-3 ${alignRight ? 'flex justify-end' : ''}`}>
+      <section data-pdf-block="true" className={`a4-avoid-break pt-3 ${alignRight ? 'flex justify-end' : ''}`}>
         <div className={alignRight ? 'text-center min-w-[220px]' : 'min-w-[220px]'}>
           {hasText(data.signOff) && <p className="mb-2">{data.signOff}</p>}
           <div
@@ -627,4 +627,4 @@ export function OfficeLetterTemplateRenderer({
       </div>
     </div>
   );
-}
+});

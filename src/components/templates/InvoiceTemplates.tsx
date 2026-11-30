@@ -23,7 +23,7 @@ interface InvoiceRendererProps {
 
 const DISPLAY_SERIF = '"Cormorant Garamond", "Noto Serif Bengali", Georgia, serif';
 
-export function InvoiceTemplateRenderer({
+export const InvoiceTemplateRenderer = React.memo(function InvoiceTemplateRenderer({
   data,
   templateId,
   language,
@@ -609,7 +609,7 @@ export function InvoiceTemplateRenderer({
   const renderSignatures = () => {
     if (!isShown('signatures')) return null;
     return (
-      <section className="a4-avoid-break pt-6 mt-auto flex items-end justify-between gap-8">
+      <section data-pdf-block="true" className="a4-avoid-break pt-6 mt-auto flex items-end justify-between gap-8">
         {showCustomerSig ? (
           <div className="min-w-[180px] text-center">
             <div className="h-10" />
@@ -943,4 +943,4 @@ export function InvoiceTemplateRenderer({
       </div>
     </div>
   );
-}
+});

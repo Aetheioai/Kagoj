@@ -18,7 +18,7 @@ interface PosterRendererProps {
 
 const DISPLAY_SERIF = '"Cormorant Garamond", "Noto Serif Bengali", Georgia, serif';
 
-export function PosterTemplateRenderer({
+export const PosterTemplateRenderer = React.memo(function PosterTemplateRenderer({
   data,
   templateId,
   language,
@@ -422,6 +422,7 @@ export function PosterTemplateRenderer({
         }}
       >
         <div
+          data-poster-inner="true"
           className="flex-1 min-h-0 flex flex-col overflow-hidden"
           style={
             isDoubleBorder
@@ -507,6 +508,7 @@ export function PosterTemplateRenderer({
           {/* 2. ADAPTIVE CONTENT AREA (2-column for Landscape/16:9, Vertical for Portrait/Square/Story) */}
           {isLandscape ? (
             <div
+              data-poster-body="true"
               className="flex-1 min-h-0 grid grid-cols-12 gap-6 items-stretch"
               style={{ padding: `${Math.max(16, padY)}px ${padX}px` }}
             >
@@ -522,6 +524,7 @@ export function PosterTemplateRenderer({
             </div>
           ) : (
             <div
+              data-poster-body="true"
               className="flex-1 min-h-0 flex flex-col justify-between gap-3.5"
               style={{ padding: `${Math.max(18, padY)}px ${padX}px` }}
             >
@@ -594,4 +597,4 @@ export function PosterTemplateRenderer({
       )}
     </div>
   );
-}
+});

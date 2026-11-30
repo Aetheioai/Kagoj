@@ -17,7 +17,7 @@ interface JobAppRendererProps {
 
 const DISPLAY_SERIF = '"Cormorant Garamond", "Noto Serif Bengali", Georgia, serif';
 
-export function JobAppTemplateRenderer({
+export const JobAppTemplateRenderer = React.memo(function JobAppTemplateRenderer({
   data,
   templateId,
   language,
@@ -260,7 +260,7 @@ export function JobAppTemplateRenderer({
   const renderSignature = () => {
     if (!isShown('signature')) return null;
     return (
-      <section className="a4-avoid-break pt-2">
+      <section data-pdf-block="true" className="a4-avoid-break pt-2">
         {hasText(data.signOff) && <p className="mb-2">{data.signOff}</p>}
         <div className="min-h-[44px] flex items-end mb-1.5">
           {showSigImg ? (
@@ -573,4 +573,4 @@ export function JobAppTemplateRenderer({
       </div>
     </div>
   );
-}
+});

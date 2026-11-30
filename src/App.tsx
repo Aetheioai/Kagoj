@@ -1,15 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
   Download,
   Eye,
   FileDown,
   FileEdit,
   ImageDown,
+  LayoutGrid,
   Loader2,
   Lock,
+  MoreHorizontal,
+  Printer,
   SkipForward,
   Sparkles,
   Trash2,
@@ -80,6 +84,7 @@ import { InvoiceCodeModal } from './components/InvoiceCodeModal';
 import privacyLockImg from './assets/images/sketch_privacy_lock_1795659050240.jpg';
 
 type AppStage = 'purpose' | 'templates' | 'editor';
+type ExportSurface = 'capture' | 'print' | null;
 
 const PRIVACY_ILLUS_SRC = privacyLockImg;
 
@@ -182,6 +187,38 @@ function getActivePhotoState(w: WorkspaceState): { hasPhoto: boolean; showPhoto:
   }
 }
 
+/**
+ * Waits until a lazy-loaded `.a4-sheet` is rendered inside a transient export/print container.
+ */
+function waitForMountedSheet(
+  ref: React.RefObject<HTMLDivElement | null>,
+  timeoutMs = 5000
+): Promise<HTMLElement> {
+  return new Promise((resolve, reject) => {
+    const start = performance.now();
+
+    const tick = () => {
+      const container = ref.current;
+      const sheet = container?.querySelector('.a4-sheet') as HTMLElement | null;
+      if (container && sheet && sheet.offsetHeight > 0) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve(container));
+        });
+        return;
+      }
+
+      if (performance.now() - start > timeoutMs) {
+        reject(new Error('Document render timed out before export.'));
+        return;
+      }
+
+      requestAnimationFrame(tick);
+    };
+
+    requestAnimationFrame(tick);
+  });
+}
+
 export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceState>(() =>
     loadWorkspaceFromStorage()
@@ -189,14 +226,18 @@ export default function App() {
   const [stage, setStage] = useState<AppStage>('purpose');
   const [editorStep, setEditorStep] = useState<number>(0);
   const [mobilePane, setMobilePane] = useState<'edit' | 'preview'>('edit');
+  const [showUtilityMenu, setShowUtilityMenu] = useState<boolean>(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
   const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
   const [codeModalTemplateId, setCodeModalTemplateId] = useState<string | null>(null);
+  const [exportSurface, setExportSurface] = useState<ExportSurface>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [isExportingPng, setIsExportingPng] = useState<boolean>(false);
   const [toast, setToast] = useState<{ text: string; tone?: 'ok' | 'err' } | null>(null);
 
   const pdfCaptureRef = useRef<HTMLDivElement>(null);
+  const printRootRef = useRef<HTMLDivElement>(null);
+  const utilityMenuRef = useRef<HTMLDivElement>(null);
 
   const L = LABELS[workspace.language];
   const isBn = workspace.language === 'bn';
@@ -222,6 +263,18 @@ export default function App() {
   const hasCvData = hasAnyCVData(workspace.cv);
   const posterSpec = getPosterAspectSpec(workspace.posterStyle.posterAspectRatio);
 
+  const draftModes = useMemo<Record<AppMode, boolean>>(
+    () => ({
+      cv: hasAnyDataForMode(workspace, 'cv'),
+      biodata: hasAnyDataForMode(workspace, 'biodata'),
+      job_app: hasAnyDataForMode(workspace, 'job_app'),
+      office_letter: hasAnyDataForMode(workspace, 'office_letter'),
+      poster: hasAnyDataForMode(workspace, 'poster'),
+      invoice: hasAnyDataForMode(workspace, 'invoice'),
+    }),
+    [workspace]
+  );
+
   useEffect(() => {
     document.documentElement.lang = workspace.language === 'bn' ? 'bn' : 'en';
   }, [workspace.language]);
@@ -229,7 +282,7 @@ export default function App() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       saveWorkspaceToStorage(workspace);
-    }, 220);
+    }, 240);
     return () => window.clearTimeout(timer);
   }, [workspace]);
 
@@ -239,71 +292,119 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  const notify = (text: string, tone: 'ok' | 'err' = 'ok') => setToast({ text, tone });
+  // Close utility popover on outside click or Escape
+  useEffect(() => {
+    if (!showUtilityMenu) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (utilityMenuRef.current && !utilityMenuRef.current.contains(e.target as Node)) {
+        setShowUtilityMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowUtilityMenu(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showUtilityMenu]);
 
-  const goToStage = (nextStage: AppStage, targetEditorStep?: number) => {
+  const notify = useCallback((text: string, tone: 'ok' | 'err' = 'ok') => {
+    setToast({ text, tone });
+  }, []);
+
+  const goToStage = useCallback((nextStage: AppStage, targetEditorStep?: number) => {
     setStage(nextStage);
+    setShowUtilityMenu(false);
     if (typeof targetEditorStep === 'number') {
       setEditorStep(targetEditorStep);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  }, []);
 
-  const goToEditorStep = (idx: number) => {
-    setEditorStep(Math.max(0, Math.min(customizeStepIndex, idx)));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const goToEditorStep = useCallback(
+    (idx: number) => {
+      setEditorStep(Math.max(0, Math.min(customizeStepIndex, idx)));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [customizeStepIndex]
+  );
 
-  const switchMobilePane = (pane: 'edit' | 'preview') => {
+  const switchMobilePane = useCallback((pane: 'edit' | 'preview') => {
     setMobilePane(pane);
     window.scrollTo({ top: 0, behavior: 'auto' });
-  };
+  }, []);
 
-  const setMode = (mode: AppMode) => {
-    setWorkspace((prev) => {
-      const nextFormat: PageFormat =
-        mode === 'cv'
-          ? prev.cvFormat
-          : mode === 'biodata'
-          ? prev.biodataFormat
-          : mode === 'poster'
-          ? '1-page'
-          : '2-page';
-      const nextStepsLen = getStepsForMode(mode, prev.language, nextFormat).length;
-      const nextMax = nextStepsLen - 1;
-      setEditorStep((s) => (s === customizeStepIndex ? nextMax : Math.min(s, nextMax)));
-      return { ...prev, mode };
-    });
-  };
+  const setMode = useCallback(
+    (mode: AppMode) => {
+      setWorkspace((prev) => {
+        const nextFormat: PageFormat =
+          mode === 'cv'
+            ? prev.cvFormat
+            : mode === 'biodata'
+            ? prev.biodataFormat
+            : mode === 'poster'
+            ? '1-page'
+            : '2-page';
+        const nextStepsLen = getStepsForMode(mode, prev.language, nextFormat).length;
+        const nextMax = nextStepsLen - 1;
+        setEditorStep((s) => (s === customizeStepIndex ? nextMax : Math.min(s, nextMax)));
+        return { ...prev, mode };
+      });
+    },
+    [customizeStepIndex]
+  );
 
-  const setPageFormat = (fmt: PageFormat) => {
-    const wasOnCustomize = safeEditorStep === customizeStepIndex;
-    const nextCustomizeIndex = fmt === '1-page' ? 3 : 4;
-    setWorkspace((prev) =>
-      prev.mode === 'cv'
-        ? { ...prev, cvFormat: fmt }
-        : prev.mode === 'biodata'
-        ? { ...prev, biodataFormat: fmt }
-        : prev
-    );
-    setEditorStep((prevStep) => {
-      if (wasOnCustomize) return nextCustomizeIndex;
-      return Math.min(prevStep, nextCustomizeIndex);
-    });
-  };
+  const handleOpenTemplatesForMode = useCallback(
+    (nextMode: AppMode) => {
+      setMode(nextMode);
+      goToStage('templates');
+    },
+    [setMode, goToStage]
+  );
 
-  const setLanguage = (language: DocLanguage) => {
+  const handleResumeDraftForMode = useCallback(
+    (nextMode: AppMode) => {
+      setMode(nextMode);
+      setMobilePane('edit');
+      goToStage('editor', 0);
+    },
+    [setMode, goToStage]
+  );
+
+  const setPageFormat = useCallback(
+    (fmt: PageFormat) => {
+      const wasOnCustomize = safeEditorStep === customizeStepIndex;
+      const nextCustomizeIndex = fmt === '1-page' ? 3 : 4;
+      setWorkspace((prev) =>
+        prev.mode === 'cv'
+          ? { ...prev, cvFormat: fmt }
+          : prev.mode === 'biodata'
+          ? { ...prev, biodataFormat: fmt }
+          : { ...prev, cvFormat: fmt, biodataFormat: fmt }
+      );
+      setEditorStep((prevStep) => {
+        if (wasOnCustomize) return nextCustomizeIndex;
+        return Math.min(prevStep, nextCustomizeIndex);
+      });
+    },
+    [safeEditorStep, customizeStepIndex]
+  );
+
+  const setLanguage = useCallback((language: DocLanguage) => {
     setWorkspace((prev) => ({ ...prev, language }));
-  };
+  }, []);
 
-  const setPosterAspectRatio = (posterAspectRatio: PosterAspectRatio) => {
+  const setPosterAspectRatio = useCallback((posterAspectRatio: PosterAspectRatio) => {
     setWorkspace((prev) => ({
       ...prev,
       posterStyle: { ...prev.posterStyle, posterAspectRatio },
     }));
-  };
+  }, []);
 
-  const handleSelectTemplate = (id: string) => {
+  const handleSelectTemplate = useCallback((id: string) => {
     setWorkspace((prev) => {
       switch (prev.mode) {
         case 'cv':
@@ -368,9 +469,9 @@ export default function App() {
         }
       }
     });
-  };
+  }, []);
 
-  const updateActiveCustomization = (next: DocCustomization) => {
+  const updateActiveCustomization = useCallback((next: DocCustomization) => {
     setWorkspace((prev) => {
       switch (prev.mode) {
         case 'cv':
@@ -387,9 +488,9 @@ export default function App() {
           return { ...prev, invoiceStyle: next };
       }
     });
-  };
+  }, []);
 
-  const updateCustomSections = (next: CustomSectionEntry[]) => {
+  const updateCustomSections = useCallback((next: CustomSectionEntry[]) => {
     setWorkspace((prev) => {
       switch (prev.mode) {
         case 'cv':
@@ -406,9 +507,9 @@ export default function App() {
           return { ...prev, invoice: { ...prev.invoice, customSections: next } };
       }
     });
-  };
+  }, []);
 
-  const toggleActivePhoto = () => {
+  const toggleActivePhoto = useCallback(() => {
     setWorkspace((prev) => {
       switch (prev.mode) {
         case 'cv':
@@ -428,7 +529,7 @@ export default function App() {
           return prev;
       }
     });
-  };
+  }, []);
 
   const handleLoadSample = () => {
     setWorkspace((prev) => {
@@ -483,9 +584,7 @@ export default function App() {
         invoice: getSampleForExtraMode('invoice', prev.language) as InvoiceData,
       };
     });
-    notify(
-      isBn ? 'নমুনা তথ্য লোড হয়েছে।' : 'Bangladeshi sample data loaded.'
-    );
+    notify(isBn ? 'নমুনা তথ্য লোড হয়েছে।' : 'Bangladeshi sample data loaded.');
   };
 
   const handleFillJobAppFromCv = () => {
@@ -574,11 +673,13 @@ export default function App() {
   };
 
   const handleExportPdf = async () => {
-    const captureNode = pdfCaptureRef.current;
-    if (!captureNode || isExporting) return;
+    if (isExporting || isExportingPng) return;
 
     setIsExporting(true);
+    setExportSurface('capture');
     try {
+      const captureNode = await waitForMountedSheet(pdfCaptureRef);
+
       const clean = (s: string) =>
         s
           .trim()
@@ -663,16 +764,19 @@ export default function App() {
         'err'
       );
     } finally {
+      setExportSurface(null);
       setIsExporting(false);
     }
   };
 
   const handleExportPng = async () => {
-    const captureNode = pdfCaptureRef.current;
-    if (!captureNode || isExportingPng || workspace.mode !== 'poster') return;
+    if (isExportingPng || isExporting || workspace.mode !== 'poster') return;
 
     setIsExportingPng(true);
+    setExportSurface('capture');
     try {
+      const captureNode = await waitForMountedSheet(pdfCaptureRef);
+
       const clean = (s: string) =>
         s
           .trim()
@@ -699,7 +803,28 @@ export default function App() {
         'err'
       );
     } finally {
+      setExportSurface(null);
       setIsExportingPng(false);
+    }
+  };
+
+  const handlePrintVectorPdf = async () => {
+    setShowUtilityMenu(false);
+    setExportSurface('print');
+    try {
+      await waitForMountedSheet(printRootRef);
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      const cleanup = () => {
+        window.removeEventListener('afterprint', cleanup);
+        setExportSurface(null);
+      };
+      window.addEventListener('afterprint', cleanup);
+      window.print();
+      window.setTimeout(cleanup, 1200);
+    } catch {
+      setExportSurface(null);
     }
   };
 
@@ -708,9 +833,9 @@ export default function App() {
     safeEditorStep > 0 && safeEditorStep < customizeStepIndex && safeEditorStep >= 2;
 
   const journeyItems: Array<{ id: AppStage; num: string; labelEn: string; labelBn: string }> = [
-    { id: 'purpose', num: '1', labelEn: 'Purpose', labelBn: 'উদ্দেশ্য' },
-    { id: 'templates', num: '2', labelEn: 'Templates', labelBn: 'টেমপ্লেট' },
-    { id: 'editor', num: '3', labelEn: 'Add Info & Export', labelBn: 'তথ্য ও PDF' },
+    { id: 'purpose', num: '1', labelEn: 'Document', labelBn: 'ডকুমেন্ট' },
+    { id: 'templates', num: '2', labelEn: 'Template', labelBn: 'টেমপ্লেট' },
+    { id: 'editor', num: '3', labelEn: 'Edit & Export', labelBn: 'তথ্য ও PDF' },
   ];
 
   const stageRank = (s: AppStage) => (s === 'purpose' ? 0 : s === 'templates' ? 1 : 2);
@@ -718,25 +843,38 @@ export default function App() {
   return (
     <>
       <div className="no-print min-h-[100dvh] flex flex-col">
-        {/* Clean Single-Line Top Bar */}
-        <header className="sticky top-0 z-30 bg-[#faf7f0]/95 backdrop-blur-sm border-b border-[#3a3630]/35">
-          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3">
-            {/* Brand */}
-            <button
-              type="button"
-              onClick={() => goToStage('purpose')}
-              className="flex items-center gap-2 text-left cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <PencilLogoMark className="w-7 h-7 shrink-0" />
-              <span className="sketch-heading text-2xl font-bold text-[#24211d] leading-none">
-                {isBn ? 'কাগজ' : 'Kagoj'}
-              </span>
-            </button>
+        {/* Strict 3-Zone Editorial Top Bar (Single Row on ALL Screens) */}
+        <header className="sticky top-0 z-30 bg-[#f8f6f1]/95 backdrop-blur-md border-b border-[#e5e0d8]">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-[52px] sm:h-14 flex items-center justify-between gap-2 sm:gap-4">
+            {/* Zone 1: Mobile Back + Brand */}
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
+              {stage !== 'purpose' && (
+                <button
+                  type="button"
+                  onClick={() => goToStage(stage === 'editor' ? 'templates' : 'purpose')}
+                  className="lg:hidden inline-flex items-center justify-center w-9 h-9 -ml-1 rounded-lg text-[#635e56] hover:text-[#1a1816] hover:bg-[#f0ece4] cursor-pointer transition-colors"
+                  aria-label={isBn ? 'পেছনে যান' : 'Go back'}
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </button>
+              )}
 
-            {/* 3-Stage Journey Indicator */}
+              <button
+                type="button"
+                onClick={() => goToStage('purpose')}
+                className="flex items-center gap-2 text-left cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <PencilLogoMark className="w-6 h-6 sm:w-7 sm:h-7 shrink-0" />
+                <span className="editorial-heading text-xl sm:text-2xl font-bold text-[#1a1816] leading-none tracking-tight">
+                  {isBn ? 'কাগজ' : 'Kagoj'}
+                </span>
+              </button>
+            </div>
+
+            {/* Zone 2: Desktop 3-Stage Editorial Stepper */}
             <nav
               aria-label="Creation steps"
-              className="hidden lg:flex items-center gap-1 xl:gap-1.5 text-xs xl:text-sm min-w-0"
+              className="hidden lg:flex items-center gap-1 text-[13px] min-w-0"
             >
               {journeyItems.map((item, idx) => {
                 const isActive = stage === item.id;
@@ -746,21 +884,21 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => goToStage(item.id)}
-                      className={`inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1 rounded-lg font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                         isActive
-                          ? 'bg-[#eef5f2] text-[#1e5645] border border-[#1e5645]/45'
+                          ? 'bg-[#eaf3f0] text-[#164e3f]'
                           : isCompleted
-                          ? 'text-[#24211d] hover:bg-[#f3ede0]'
-                          : 'text-[#6f685e] hover:text-[#24211d] hover:bg-[#f3ede0]/70'
+                          ? 'text-[#1a1816] hover:bg-[#f0ece4]'
+                          : 'text-[#635e56] hover:text-[#1a1816] hover:bg-[#f0ece4]/70'
                       }`}
                     >
                       <span
                         className={`w-5 h-5 rounded-full text-[11px] font-bold inline-flex items-center justify-center tabular-nums shrink-0 ${
                           isActive
-                            ? 'bg-[#1e5645] text-white'
+                            ? 'bg-[#164e3f] text-white'
                             : isCompleted
-                            ? 'bg-[#24211d] text-[#fffdf8]'
-                            : 'bg-[#e6dfd1] text-[#5c564d]'
+                            ? 'bg-[#1a1816] text-white'
+                            : 'bg-[#e5e0d8] text-[#635e56]'
                         }`}
                       >
                         {item.num}
@@ -768,7 +906,7 @@ export default function App() {
                       <span>{isBn ? item.labelBn : item.labelEn}</span>
                     </button>
                     {idx < journeyItems.length - 1 && (
-                      <span className="text-[#b8ad9b] select-none" aria-hidden="true">
+                      <span className="text-[#c8c0b4] select-none px-0.5" aria-hidden="true">
                         /
                       </span>
                     )}
@@ -777,50 +915,34 @@ export default function App() {
               })}
             </nav>
 
-            {/* Language, Backup, Clear & Export */}
+            {/* Zone 3: Language, Utility Menu & Desktop Primary Export */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setLanguage(workspace.language === 'en' ? 'bn' : 'en')}
-                className="px-2 sm:px-2.5 py-1.5 min-h-[36px] text-xs font-bold text-[#24211d] bg-[#fffdf8] border border-[#3a3630]/40 rounded-lg hover:border-[#24211d] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                className="px-2.5 py-1.5 min-h-[36px] text-xs font-semibold text-[#1a1816] bg-white border border-[#e5e0d8] rounded-lg hover:border-[#1a1816] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                aria-label={workspace.language === 'en' ? 'Switch to Bangla' : 'Switch to English'}
               >
                 {workspace.language === 'en' ? 'বাংলা' : 'EN'}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setShowPrivacyModal(true)}
-                className="p-2 min-h-[36px] min-w-[36px] xl:px-2.5 text-xs font-semibold text-[#1e5645] bg-[#fffdf8] border border-[#3a3630]/40 rounded-lg hover:border-[#1e5645] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                title={isBn ? 'প্রাইভেসি ও ব্যাকআপ' : 'Privacy & Backup'}
-                aria-label={isBn ? 'প্রাইভেসি ও ব্যাকআপ' : 'Privacy & Backup'}
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span className="hidden 2xl:inline">{isBn ? 'ব্যাকআপ' : 'Backup'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowClearConfirm(true)}
-                className="p-2 sm:px-2.5 lg:p-2 xl:px-3 min-h-[36px] min-w-[36px] text-xs font-semibold text-[#9f3324] bg-[#fffdf8] hover:bg-[#fdf2f0] border border-[#9f3324]/45 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                title={L.ui.clearEverything}
-                aria-label={L.ui.clearEverything}
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline lg:hidden xl:inline">{L.ui.clearEverything}</span>
-              </button>
-
+              {/* Desktop Export Controls (Mobile uses Bottom Thumb Bar in Editor) */}
               {stage === 'editor' && workspace.mode === 'poster' && (
                 <button
                   type="button"
-                  disabled={isExportingPng}
+                  disabled={isExportingPng || isExporting}
                   onClick={handleExportPng}
-                  className="sketch-btn px-2.5 sm:px-3 py-1.5 min-h-[36px] text-xs sm:text-sm font-bold bg-[#fffdf8] text-[#24211d] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                  title={isBn ? 'ফেসবুক / হোয়াটসঅ্যাপের জন্য PNG ছবি ডাউনলোড' : 'Download high-res PNG for Facebook & WhatsApp'}
+                  className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-semibold bg-white text-[#1a1816] border border-[#e5e0d8] hover:border-[#1a1816] rounded-lg cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+                  title={
+                    isBn
+                      ? 'ফেসবুক / হোয়াটসঅ্যাপের জন্য PNG ছবি ডাউনলোড'
+                      : 'Download high-res PNG for Facebook & WhatsApp'
+                  }
                 >
                   {isExportingPng ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <ImageDown className="w-4 h-4 text-[#1e5645]" />
+                    <ImageDown className="w-3.5 h-3.5 text-[#164e3f]" />
                   )}
                   <span>{isExportingPng ? '...' : 'PNG'}</span>
                 </button>
@@ -829,17 +951,16 @@ export default function App() {
               {stage === 'editor' && (
                 <button
                   type="button"
-                  disabled={isExporting}
+                  disabled={isExporting || isExportingPng}
                   onClick={handleExportPdf}
-                  className="sketch-btn px-2.5 sm:px-3.5 py-1.5 min-h-[36px] text-xs sm:text-sm font-bold bg-[#1e5645] text-[#fffdf8] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  className="hidden lg:inline-flex items-center gap-1.5 px-3.5 py-1.5 min-h-[36px] text-xs sm:text-[13px] font-semibold bg-[#164e3f] hover:bg-[#113d31] text-white rounded-lg cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
                 >
                   {isExporting ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <FileDown className="w-4 h-4" />
                   )}
-                  <span className="sm:hidden">{isExporting ? '...' : 'PDF'}</span>
-                  <span className="hidden sm:inline lg:hidden xl:inline">
+                  <span>
                     {isExporting
                       ? isBn
                         ? 'তৈরি হচ্ছে...'
@@ -850,84 +971,111 @@ export default function App() {
                         : 'Download PDF'
                       : isBn
                       ? 'A4 PDF ডাউনলোড'
-                      : 'Download A4 PDF'}
-                  </span>
-                  <span className="hidden lg:inline xl:hidden">
-                    {isExporting
-                      ? isBn
-                        ? 'তৈরি হচ্ছে...'
-                        : 'Preparing...'
-                      : isBn
-                      ? 'PDF ডাউনলোড'
-                      : 'Export PDF'}
+                      : 'Download PDF'}
                   </span>
                 </button>
               )}
-            </div>
-          </div>
 
-          {/* Mobile & Tablet 3-Stage Stepper Bar */}
-          <div className="lg:hidden border-t border-[#3a3630]/20 bg-[#f3ede0]/90 px-2.5 py-1 flex items-center justify-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
-            {journeyItems.map((item, idx) => {
-              const isActive = stage === item.id;
-              return (
-                <React.Fragment key={item.id}>
-                  <button
-                    type="button"
-                    onClick={() => goToStage(item.id)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                      isActive ? 'bg-[#1e5645] text-white' : 'text-[#5c564d] hover:text-[#24211d]'
-                    }`}
+              {/* Compact Utility Popover Menu */}
+              <div className="relative" ref={utilityMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setShowUtilityMenu((v) => !v)}
+                  className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border cursor-pointer transition-colors ${
+                    showUtilityMenu
+                      ? 'bg-[#1a1816] text-white border-[#1a1816]'
+                      : 'bg-white text-[#1a1816] border-[#e5e0d8] hover:border-[#1a1816]'
+                  }`}
+                  aria-label={isBn ? 'অন্যান্য অপশন' : 'More options'}
+                  aria-expanded={showUtilityMenu}
+                  aria-haspopup="menu"
+                >
+                  <MoreHorizontal className="w-4 h-4" />
+                </button>
+
+                {showUtilityMenu && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-60 bg-white border border-[#e5e0d8] rounded-xl shadow-[0_12px_32px_rgba(26,24,22,0.12)] py-1.5 z-50"
                   >
-                    {item.num}. {isBn ? item.labelBn : item.labelEn}
-                  </button>
-                  {idx < journeyItems.length - 1 && (
-                    <span className="text-[#9e9484] text-[10px] shrink-0" aria-hidden="true">
-                      →
-                    </span>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </div>
+                    {stage !== 'purpose' && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => goToStage('purpose')}
+                        className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#1a1816] hover:bg-[#f8f6f1] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <LayoutGrid className="w-4 h-4 text-[#635e56]" />
+                        {isBn ? 'সব ডকুমেন্ট (৬টি)' : 'All Documents (6)'}
+                      </button>
+                    )}
 
-          {/* Mobile & Tablet Edit / Preview Toggle */}
-          {stage === 'editor' && (
-            <div className="lg:hidden border-t border-[#3a3630]/20 bg-[#f3ede0]/95 px-3 py-1.5 flex items-center justify-center">
-              <div className="inline-flex p-0.5 bg-[#fffdf8] border border-[#3a3630]/60 rounded-lg w-full max-w-sm">
-                <button
-                  type="button"
-                  onClick={() => switchMobilePane('edit')}
-                  className={`flex-1 py-1.5 px-3 text-xs font-bold rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                    mobilePane === 'edit' ? 'bg-[#24211d] text-[#fffdf8]' : 'text-[#5c564d]'
-                  }`}
-                >
-                  <FileEdit className="w-3.5 h-3.5" />
-                  {L.ui.editDetails}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchMobilePane('preview')}
-                  className={`flex-1 py-1.5 px-3 text-xs font-bold rounded-md inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
-                    mobilePane === 'preview' ? 'bg-[#1e5645] text-[#fffdf8]' : 'text-[#5c564d]'
-                  }`}
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  {L.ui.livePreview}
-                </button>
+                    {stage === 'editor' && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => goToStage('templates')}
+                        className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#1a1816] hover:bg-[#f8f6f1] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Sparkles className="w-4 h-4 text-[#635e56]" />
+                        {isBn ? 'টেমপ্লেট পরিবর্তন করুন' : 'Change Template'}
+                      </button>
+                    )}
+
+                    {stage === 'editor' && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handlePrintVectorPdf}
+                        className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#1a1816] hover:bg-[#f8f6f1] flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Printer className="w-4 h-4 text-[#635e56]" />
+                        {isBn ? 'প্রিন্ট / ভেক্টর PDF' : 'Print / Vector PDF'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowUtilityMenu(false);
+                        setShowPrivacyModal(true);
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-[13px] font-medium text-[#1a1816] hover:bg-[#f8f6f1] flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Lock className="w-4 h-4 text-[#164e3f]" />
+                      {isBn ? 'প্রাইভেসি ও ব্যাকআপ (.json)' : 'Privacy & Backup (.json)'}
+                    </button>
+
+                    <div className="my-1 border-t border-[#efeae2]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowUtilityMenu(false);
+                        setShowClearConfirm(true);
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-[13px] font-semibold text-[#b42318] hover:bg-[#fef3f2] flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      {L.ui.clearEverything}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
-          )}
+          </div>
         </header>
 
         {/* Toast Notification */}
         {toast && (
-          <div className="fixed bottom-20 sm:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 sm:max-w-sm">
+          <div className="fixed bottom-20 lg:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 sm:max-w-sm">
             <div
-              className={`sketch-box px-4 py-3 flex items-center gap-2.5 text-sm font-medium ${
+              className={`rounded-xl border px-4 py-3 flex items-center gap-2.5 text-sm font-medium shadow-[0_8px_24px_rgba(26,24,22,0.12)] ${
                 toast.tone === 'err'
-                  ? 'bg-[#fdf2f0] border-[#9f3324] text-[#7c1d13]'
-                  : 'bg-[#eef5f2] border-[#1e5645] text-[#174235]'
+                  ? 'bg-[#fef3f2] border-[#fecdca] text-[#b42318]'
+                  : 'bg-[#eaf3f0] border-[#b8d8cc] text-[#164e3f]'
               }`}
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -936,7 +1084,7 @@ export default function App() {
           </div>
         )}
 
-        {/* STAGE 1: 6-DOCUMENT CATEGORIZED LAUNCHER */}
+        {/* STAGE 1: 6-DOCUMENT STUDIO LAUNCHER */}
         {stage === 'purpose' && (
           <main className="flex-1 flex items-center">
             <div className="w-full">
@@ -944,13 +1092,10 @@ export default function App() {
                 mode={workspace.mode}
                 pageFormat={activeFormat}
                 language={workspace.language}
-                hasSavedDraft={hasSavedDraft}
-                onSelectMode={setMode}
+                draftModes={draftModes}
+                onOpenTemplatesForMode={handleOpenTemplatesForMode}
+                onResumeDraftForMode={handleResumeDraftForMode}
                 onSelectPageFormat={setPageFormat}
-                onSelectLanguage={setLanguage}
-                onContinueToTemplates={() => goToStage('templates')}
-                onResumeDraft={() => goToStage('editor', 0)}
-                onRequestClearAll={() => setShowClearConfirm(true)}
               />
             </div>
           </main>
@@ -990,14 +1135,14 @@ export default function App() {
           <div className="flex-1 max-w-[1440px] w-full mx-auto grid grid-cols-1 lg:grid-cols-[minmax(380px,44%)_minmax(0,1fr)] items-stretch">
             {/* LEFT PANE: Guided Step Form & Universal Customize */}
             <section
-              className={`@container min-w-0 flex flex-col border-r-0 lg:border-r border-[#3a3630]/25 bg-[#faf7f0]/75 ${
+              className={`@container min-w-0 flex flex-col border-r-0 lg:border-r border-[#e5e0d8] bg-[#f8f6f1] pb-20 lg:pb-0 ${
                 mobilePane === 'preview' ? 'hidden lg:flex' : 'flex'
               }`}
             >
-              {/* Step Progress Bar */}
-              <div className="px-4 sm:px-7 pt-5 pb-4 border-b border-dashed border-[#3a3630]/25">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                  <span className="text-xs font-bold text-[#1e5645] tabular-nums">
+              {/* Clean Step Progress Bar */}
+              <div className="px-4 sm:px-7 pt-5 pb-4 border-b border-[#e5e0d8]">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                  <span className="text-xs font-semibold text-[#164e3f] tabular-nums">
                     {isBn
                       ? `ধাপ ${safeEditorStep + 1} / ${steps.length} · ${steps[safeEditorStep]}`
                       : `Step ${safeEditorStep + 1} of ${steps.length} · ${steps[safeEditorStep]}`}
@@ -1006,12 +1151,12 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleLoadSample}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#5c564d] hover:text-[#1e5645] cursor-pointer whitespace-nowrap"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#635e56] hover:text-[#164e3f] cursor-pointer whitespace-nowrap transition-colors"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-[#b37416]" />
                       {L.ui.loadSample}
                     </button>
-                    <span className="text-xs text-[#6f685e] tabular-nums">{progressPct}%</span>
+                    <span className="text-xs text-[#635e56] tabular-nums">{progressPct}%</span>
                   </div>
                 </div>
 
@@ -1034,12 +1179,12 @@ export default function App() {
                         className="group py-1 text-left cursor-pointer focus-visible:outline-none"
                       >
                         <div
-                          className={`h-2 rounded-full transition-colors ${
+                          className={`h-1.5 rounded-full transition-colors ${
                             isActive
-                              ? 'bg-[#1e5645]'
+                              ? 'bg-[#164e3f]'
                               : isPast
-                              ? 'bg-[#1e5645]/45 group-hover:bg-[#1e5645]/75'
-                              : 'bg-[#d9d0c0] group-hover:bg-[#b8ad9b]'
+                              ? 'bg-[#164e3f]/40 group-hover:bg-[#164e3f]/70'
+                              : 'bg-[#e5e0d8] group-hover:bg-[#ccc4b8]'
                           }`}
                         />
                       </button>
@@ -1049,7 +1194,7 @@ export default function App() {
               </div>
 
               {/* Active Form Body */}
-              <div className="flex-1 px-4 sm:px-7 py-6 sm:py-7 min-w-0">
+              <div className="flex-1 px-4 sm:px-7 py-6 min-w-0">
                 {safeEditorStep < customizeStepIndex && workspace.mode === 'cv' && (
                   <CVSteps
                     step={safeEditorStep + 1}
@@ -1149,8 +1294,8 @@ export default function App() {
                 )}
               </div>
 
-              {/* Sticky Step Footer Navigation */}
-              <footer className="sticky bottom-0 lg:static z-20 px-4 sm:px-8 pt-3.5 safe-bottom lg:py-4 bg-[#f3ede0]/95 backdrop-blur-sm border-t border-[#3a3630]/25 flex items-center justify-between gap-2.5">
+              {/* Clean Inline Form Step Footer */}
+              <footer className="px-4 sm:px-7 py-4 bg-[#f8f6f1] border-t border-[#e5e0d8] flex items-center justify-between gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -1160,7 +1305,7 @@ export default function App() {
                       goToEditorStep(safeEditorStep - 1);
                     }
                   }}
-                  className="sketch-btn px-3 sm:px-3.5 py-2.5 sm:py-2 text-xs sm:text-sm font-semibold bg-[#fffdf8] text-[#24211d] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  className="px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold bg-white text-[#1a1816] border border-[#e5e0d8] hover:border-[#1a1816] rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   {safeEditorStep === 0
@@ -1175,7 +1320,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => goToEditorStep(safeEditorStep + 1)}
-                      className="text-xs font-semibold text-[#5c564d] hover:text-[#24211d] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap px-1 py-2"
+                      className="text-xs font-semibold text-[#635e56] hover:text-[#1a1816] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap px-2 py-2"
                     >
                       <SkipForward className="w-3.5 h-3.5" />
                       <span className="hidden sm:inline">{L.ui.skipStep}</span>
@@ -1187,7 +1332,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => goToEditorStep(safeEditorStep + 1)}
-                      className="sketch-btn px-4 py-2.5 sm:py-2 text-xs sm:text-sm font-bold bg-[#24211d] text-[#fffdf8] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      className="px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold bg-[#1a1816] hover:bg-[#322e2a] text-white rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
                     >
                       <span>{L.ui.nextStep}</span>
                       <ArrowRight className="w-4 h-4" />
@@ -1197,23 +1342,23 @@ export default function App() {
                       {workspace.mode === 'poster' && (
                         <button
                           type="button"
-                          disabled={isExportingPng}
+                          disabled={isExportingPng || isExporting}
                           onClick={handleExportPng}
-                          className="sketch-btn px-3.5 py-2.5 sm:py-2 text-xs sm:text-sm font-bold bg-[#fffdf8] text-[#24211d] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                          className="px-3.5 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold bg-white text-[#1a1816] border border-[#e5e0d8] hover:border-[#1a1816] rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors disabled:opacity-60"
                         >
                           {isExportingPng ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
                           ) : (
-                            <ImageDown className="w-4 h-4 text-[#1e5645]" />
+                            <ImageDown className="w-4 h-4 text-[#164e3f]" />
                           )}
                           <span>{isBn ? 'PNG ছবি' : 'PNG Image'}</span>
                         </button>
                       )}
                       <button
                         type="button"
-                        disabled={isExporting}
+                        disabled={isExporting || isExportingPng}
                         onClick={handleExportPdf}
-                        className="sketch-btn px-4 py-2.5 sm:py-2 text-xs sm:text-sm font-bold bg-[#1e5645] text-[#fffdf8] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                        className="px-4 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold bg-[#164e3f] hover:bg-[#113d31] text-white rounded-lg inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors disabled:opacity-60"
                       >
                         {isExporting ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -1231,7 +1376,7 @@ export default function App() {
                               : 'Download PDF'
                             : isBn
                             ? 'A4 PDF ডাউনলোড'
-                            : 'Download A4 PDF'}
+                            : 'Download PDF'}
                         </span>
                       </button>
                     </div>
@@ -1242,7 +1387,7 @@ export default function App() {
 
             {/* RIGHT PANE: Live A4 Preview */}
             <aside
-              className={`min-w-0 lg:sticky lg:top-[57px] lg:h-[calc(100dvh-57px)] lg:overflow-hidden flex flex-col ${
+              className={`min-w-0 lg:sticky lg:top-[57px] lg:h-[calc(100dvh-57px)] lg:overflow-hidden flex flex-col pb-20 lg:pb-0 ${
                 mobilePane === 'edit' ? 'hidden lg:flex' : 'flex'
               }`}
             >
@@ -1273,30 +1418,100 @@ export default function App() {
           </div>
         )}
 
+        {/* MOBILE-ONLY BOTTOM THUMB BAR (Editor Stage Only — Keeps Mobile Sticky Chrome <= 13%) */}
+        {stage === 'editor' && (
+          <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#e5e0d8] px-3 pt-2 safe-bottom">
+            <div className="flex items-center justify-between gap-2 max-w-xl mx-auto">
+              {/* Segmented Edit / Preview Switcher */}
+              <div className="inline-flex p-0.5 bg-[#f0ece4] border border-[#e5e0d8] rounded-xl flex-1 max-w-[230px]">
+                <button
+                  type="button"
+                  onClick={() => switchMobilePane('edit')}
+                  className={`flex-1 min-h-[40px] px-2.5 text-xs font-semibold rounded-[9px] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                    mobilePane === 'edit'
+                      ? 'bg-white text-[#1a1816] shadow-xs'
+                      : 'text-[#635e56]'
+                  }`}
+                >
+                  <FileEdit className="w-3.5 h-3.5" />
+                  <span>{isBn ? 'তথ্য' : 'Edit'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchMobilePane('preview')}
+                  className={`flex-1 min-h-[40px] px-2.5 text-xs font-semibold rounded-[9px] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                    mobilePane === 'preview'
+                      ? 'bg-white text-[#164e3f] shadow-xs'
+                      : 'text-[#635e56]'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{isBn ? 'প্রিভিউ' : 'Preview'}</span>
+                </button>
+              </div>
+
+              {/* Direct Thumb Export Actions */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {workspace.mode === 'poster' && (
+                  <button
+                    type="button"
+                    disabled={isExportingPng || isExporting}
+                    onClick={handleExportPng}
+                    className="min-h-[40px] px-3 text-xs font-semibold bg-white text-[#1a1816] border border-[#e5e0d8] rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                  >
+                    {isExportingPng ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ImageDown className="w-3.5 h-3.5 text-[#164e3f]" />
+                    )}
+                    <span>PNG</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isExporting || isExportingPng}
+                  onClick={handleExportPdf}
+                  className="min-h-[40px] px-4 text-xs font-semibold bg-[#164e3f] text-white rounded-xl inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
+                  {isExporting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileDown className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isExporting ? (isBn ? 'তৈরি...' : 'Saving...') : 'PDF'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Privacy & Backup Modal */}
         {showPrivacyModal && (
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="privacy-modal-title"
-            className="fixed inset-0 z-50 bg-[#24211d]/45 flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-[#1a1816]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
             onClick={() => setShowPrivacyModal(false)}
           >
             <div
-              className="sketch-box max-w-md w-full p-6 space-y-5 relative"
+              className="bg-white border border-[#e5e0d8] rounded-2xl shadow-[0_20px_50px_rgba(26,24,22,0.18)] max-w-md w-full p-6 space-y-5 relative"
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 type="button"
                 onClick={() => setShowPrivacyModal(false)}
-                className="absolute top-4 right-4 p-1.5 text-[#5c564d] hover:text-[#24211d] cursor-pointer"
+                className="absolute top-4 right-4 p-2 rounded-lg text-[#635e56] hover:text-[#1a1816] hover:bg-[#f0ece4] cursor-pointer transition-colors"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
 
               <div className="flex items-start gap-3.5 pr-6">
-                <div className="w-14 h-14 shrink-0 overflow-hidden rounded-md">
+                <div className="w-12 h-12 shrink-0 overflow-hidden rounded-xl bg-[#f8f6f1] border border-[#e5e0d8] p-1">
                   <img
                     src={PRIVACY_ILLUS_SRC}
                     alt="Private local notebook padlock"
@@ -1307,28 +1522,28 @@ export default function App() {
                 <div>
                   <h3
                     id="privacy-modal-title"
-                    className="sketch-heading text-2xl text-[#24211d] leading-snug"
+                    className="editorial-heading text-2xl font-bold text-[#1a1816] leading-snug"
                   >
                     {L.ui.privacyTitle}
                   </h3>
-                  <p className="text-xs text-[#5c564d] mt-1 leading-relaxed">
+                  <p className="text-xs text-[#635e56] mt-1 leading-relaxed">
                     {L.ui.privacyDesc}
                   </p>
                 </div>
               </div>
 
-              <div className="space-y-2.5 pt-2 border-t border-dashed border-[#3a3630]/25">
+              <div className="space-y-2.5 pt-3 border-t border-[#efeae2]">
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={handleDownloadBackup}
-                    className="sketch-btn px-3 py-2 text-xs font-semibold bg-[#fffdf8] text-[#24211d] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="px-3 py-2.5 min-h-[40px] text-xs font-semibold bg-white text-[#1a1816] border border-[#e5e0d8] hover:border-[#1a1816] rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Download className="w-3.5 h-3.5" />
                     {L.ui.saveBackup}
                   </button>
 
-                  <label className="sketch-btn px-3 py-2 text-xs font-semibold bg-[#fffdf8] text-[#24211d] inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                  <label className="px-3 py-2.5 min-h-[40px] text-xs font-semibold bg-white text-[#1a1816] border border-[#e5e0d8] hover:border-[#1a1816] rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors">
                     <Upload className="w-3.5 h-3.5" />
                     {L.ui.restoreBackup}
                     <input
@@ -1350,7 +1565,7 @@ export default function App() {
                     setShowPrivacyModal(false);
                     setShowClearConfirm(true);
                   }}
-                  className="w-full py-2 text-xs font-semibold text-[#9f3324] hover:bg-[#fdf2f0] rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  className="w-full py-2.5 text-xs font-semibold text-[#b42318] hover:bg-[#fef3f2] rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   {L.ui.clearEverything}
@@ -1366,43 +1581,46 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="clear-modal-title"
-            className="fixed inset-0 z-50 bg-[#24211d]/45 flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-[#1a1816]/45 backdrop-blur-[2px] flex items-center justify-center p-4"
             onClick={() => setShowClearConfirm(false)}
           >
             <div
-              className="sketch-box max-w-md w-full p-6 space-y-4 relative"
+              className="bg-white border border-[#e5e0d8] rounded-2xl shadow-[0_20px_50px_rgba(26,24,22,0.18)] max-w-md w-full p-6 space-y-4 relative"
               onClick={(e) => e.stopPropagation()}
             >
               <button
                 type="button"
                 onClick={() => setShowClearConfirm(false)}
-                className="absolute top-4 right-4 p-1.5 text-[#5c564d] hover:text-[#24211d] cursor-pointer"
+                className="absolute top-4 right-4 p-2 rounded-lg text-[#635e56] hover:text-[#1a1816] hover:bg-[#f0ece4] cursor-pointer transition-colors"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
 
               <div className="pr-6">
-                <h3 id="clear-modal-title" className="sketch-heading text-2xl text-[#9f3324]">
+                <h3
+                  id="clear-modal-title"
+                  className="editorial-heading text-2xl font-bold text-[#b42318]"
+                >
                   {L.ui.confirmClearTitle}
                 </h3>
-                <p className="text-xs text-[#5c564d] mt-1.5 leading-relaxed">
+                <p className="text-xs text-[#635e56] mt-1.5 leading-relaxed">
                   {L.ui.confirmClearBody}
                 </p>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-1">
+              <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowClearConfirm(false)}
-                  className="sketch-btn px-4 py-2 text-xs font-semibold bg-[#fffdf8] text-[#24211d] cursor-pointer"
+                  className="px-4 py-2 min-h-[38px] text-xs font-semibold bg-white text-[#1a1816] border border-[#e5e0d8] hover:border-[#1a1816] rounded-lg cursor-pointer transition-colors"
                 >
                   {L.ui.cancel}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmClearAll}
-                  className="sketch-btn px-4 py-2 text-xs font-bold bg-[#9f3324] text-white cursor-pointer"
+                  className="px-4 py-2 min-h-[38px] text-xs font-semibold bg-[#b42318] hover:bg-[#912018] text-white rounded-lg cursor-pointer transition-colors"
                 >
                   {L.ui.confirmClearYes}
                 </button>
@@ -1410,6 +1628,7 @@ export default function App() {
             </div>
           </div>
         )}
+
         {/* Cash Memo / Invoice Template Code Modal */}
         {codeModalTemplateId && (
           <InvoiceCodeModal
@@ -1432,28 +1651,49 @@ export default function App() {
         )}
       </div>
 
-      {/* Offscreen Unscaled Capture Canvas for Crisp PDF / PNG Download */}
-      <div
-        aria-hidden="true"
-        className="no-print"
-        style={{
-          position: 'fixed',
-          left: 0,
-          top: 0,
-          width: 0,
-          height: 0,
-          overflow: 'hidden',
-          pointerEvents: 'none',
-          zIndex: -1,
-        }}
-      >
+      {/* On-Demand Offscreen Unscaled Capture Surface (Mounted ONLY During PDF/PNG Export) */}
+      {exportSurface === 'capture' && (
         <div
-          ref={pdfCaptureRef}
+          aria-hidden="true"
+          className="no-print"
           style={{
-            width: `${workspace.mode === 'poster' ? posterSpec.width : 794}px`,
-            backgroundColor: '#ffffff',
+            position: 'fixed',
+            left: 0,
+            top: 0,
+            width: 0,
+            height: 0,
+            overflow: 'hidden',
+            pointerEvents: 'none',
+            zIndex: -1,
           }}
         >
+          <div
+            ref={pdfCaptureRef}
+            style={{
+              width: `${workspace.mode === 'poster' ? posterSpec.width : 794}px`,
+              backgroundColor: '#ffffff',
+            }}
+          >
+            <DocumentRenderer
+              mode={workspace.mode}
+              templateId={activeTemplateId}
+              language={workspace.language}
+              customization={activeCustomization}
+              pageFormat={activeFormat}
+              cv={workspace.cv}
+              biodata={workspace.biodata}
+              jobApp={workspace.jobApp}
+              officeLetter={workspace.officeLetter}
+              poster={workspace.poster}
+              invoice={workspace.invoice}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* On-Demand Native Print Root (Mounted ONLY When Printing Vector PDF) */}
+      {exportSurface === 'print' && (
+        <div ref={printRootRef} className="print-only-root" aria-hidden="true">
           <DocumentRenderer
             mode={workspace.mode}
             templateId={activeTemplateId}
@@ -1468,24 +1708,7 @@ export default function App() {
             invoice={workspace.invoice}
           />
         </div>
-      </div>
-
-      {/* Native Print Fallback Root */}
-      <div className="print-only-root" aria-hidden="true">
-        <DocumentRenderer
-          mode={workspace.mode}
-          templateId={activeTemplateId}
-          language={workspace.language}
-          customization={activeCustomization}
-          pageFormat={activeFormat}
-          cv={workspace.cv}
-          biodata={workspace.biodata}
-          jobApp={workspace.jobApp}
-          officeLetter={workspace.officeLetter}
-          poster={workspace.poster}
-          invoice={workspace.invoice}
-        />
-      </div>
+      )}
     </>
   );
 }

@@ -1,28 +1,41 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sketch: "Patrick Hand", "Noto Sans Bengali", cursive, sans-serif;
+  --font-display: "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif;
+  --font-sketch: "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
   --font-serif: "Cormorant Garamond", "Noto Serif Bengali", Georgia, "Times New Roman", serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-paper: #faf7f0;
-  --color-paper-warm: #f3ede0;
-  --color-paper-card: #fffdf8;
-  --color-ink: #24211d;
-  --color-ink-muted: #5c564d;
-  --color-ink-faint: #8c8478;
+  --color-background: #f8f6f1;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f0ece4;
+  --color-border: #e5e0d8;
+  --color-foreground: #1a1816;
+  --color-muted-foreground: #635e56;
+  --color-primary: #164e3f;
+  --color-primary-soft: #eaf3f0;
+  --color-destructive: #b42318;
+
+  /* Backward-compatible semantic aliases */
+  --color-paper: #f8f6f1;
+  --color-paper-warm: #f0ece4;
+  --color-paper-card: #ffffff;
+  --color-ink: #1a1816;
+  --color-ink-muted: #635e56;
+  --color-ink-faint: #8c867c;
   --color-graphite: #3a3630;
-  --color-forest: #1e5645;
-  --color-forest-soft: #e6f0ec;
-  --color-terracotta: #b84a39;
-  --color-ochre: #c88a2e;
-  --color-ochre-soft: #fbf2df;
+  --color-forest: #164e3f;
+  --color-forest-soft: #eaf3f0;
+  --color-terracotta: #b42318;
+  --color-ochre: #b7791f;
+  --color-ochre-soft: #fdf6e7;
 }
 
 :root {
   color-scheme: light;
-  background-color: #faf7f0;
-  color: #24211d;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
   font-family: var(--font-sans);
 }
 
@@ -34,10 +47,8 @@ html {
 body {
   margin: 0;
   font-family: var(--font-sans);
-  background-color: #faf7f0;
-  color: #24211d;
-  background-image: radial-gradient(rgba(58, 54, 48, 0.11) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
   overflow-x: clip;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -52,84 +63,110 @@ select {
   touch-action: manipulation;
 }
 
-/* Hand-drawn sketchbook border primitives */
+/* =========================================================================
+   CLEAN EDITORIAL PAPER STUDIO PRIMITIVES
+   Single-elevation hairline surfaces replacing noisy sketch borders
+   ========================================================================= */
+.editorial-card,
 .sketch-box {
-  background-color: #fffdf8;
-  border: 1.75px solid #2e2a25;
-  border-radius: 14px 18px 16px 13px / 15px 13px 17px 14px;
-  box-shadow: 3px 3px 0px rgba(46, 42, 37, 0.12);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(26, 24, 22, 0.04);
 }
 
+.editorial-panel,
 .sketch-box-flat {
-  background-color: #fffdf8;
-  border: 1.5px solid #3a3630;
-  border-radius: 10px 14px 12px 11px / 12px 10px 13px 11px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
 }
 
 .sketch-box-dashed {
-  background-color: rgba(255, 253, 248, 0.65);
-  border: 1.5px dashed #7a7267;
-  border-radius: 12px 15px 13px 14px / 13px 12px 14px 12px;
+  background-color: #fbfaf7;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
 }
 
+.editorial-btn,
 .sketch-btn {
-  border: 1.75px solid #24211d;
-  border-radius: 10px 12px 11px 9px / 11px 9px 12px 10px;
-  box-shadow: 2.5px 2.5px 0px #24211d;
-  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 140ms ease-out,
-    color 140ms ease-out;
+  border: 1px solid #d5cfc4;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(26, 24, 22, 0.04);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms ease-out,
+    border-color 150ms ease-out,
+    color 150ms ease-out,
+    opacity 150ms ease-out;
 }
 
+.editorial-btn:hover:not(:disabled),
 .sketch-btn:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
-  box-shadow: 3.5px 3.5px 0px #24211d;
+  border-color: #1a1816;
 }
 
+.editorial-btn:active:not(:disabled),
 .sketch-btn:active:not(:disabled) {
-  transform: translate(1.5px, 1.5px);
-  box-shadow: 1px 1px 0px #24211d;
+  transform: scale(0.985);
 }
 
+.editorial-btn:disabled,
 .sketch-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
+.editorial-input,
 .sketch-input {
   width: 100%;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  background-color: #fffdf8;
-  border: 1.5px solid #595248;
-  border-radius: 8px 10px 9px 8px / 9px 8px 10px 8px;
-  padding: 0.6rem 0.75rem;
+  background-color: #ffffff;
+  border: 1px solid #d6d0c6;
+  border-radius: 8px;
+  padding: 0.625rem 0.75rem;
   font-size: 1rem; /* 16px on mobile prevents iOS Safari auto-zoom */
   line-height: 1.45;
-  color: #24211d;
+  color: var(--color-foreground);
   min-height: 44px;
-  transition: border-color 140ms ease-out, box-shadow 140ms ease-out, background-color 140ms ease-out;
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out, background-color 150ms ease-out;
 }
 
 @media (min-width: 640px) {
+  .editorial-input,
   .sketch-input {
-    padding: 0.55rem 0.75rem;
+    padding: 0.5rem 0.75rem;
     font-size: 0.9375rem;
     min-height: 40px;
   }
 }
 
+.editorial-input::placeholder,
 .sketch-input::placeholder {
-  color: #9b9386;
+  color: #9e978c;
 }
 
+.editorial-input:focus,
 .sketch-input:focus {
   outline: none;
-  border-color: #1e5645;
+  border-color: var(--color-primary);
   background-color: #ffffff;
-  box-shadow: 2px 2px 0px rgba(30, 86, 69, 0.22);
+  box-shadow: 0 0 0 3px rgba(22, 78, 63, 0.12);
+}
+
+.editorial-heading,
+.sketch-heading {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+html[lang="bn"] .editorial-heading,
+html[lang="bn"] .sketch-heading {
+  letter-spacing: 0;
+  line-height: 1.25;
 }
 
 /* Smooth horizontal swipe rails on mobile without visible scrollbar */
@@ -144,28 +181,20 @@ select {
 
 /* iOS home-indicator safe area support for fixed/sticky bottom bars */
 .safe-bottom {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
-.sketch-heading {
-  font-family: var(--font-sketch);
-  letter-spacing: 0.01em;
-}
-
-/* Crosshatch subtle paper tint for workspace desk behind A4 paper */
+/* Calm archival studio desk backdrop behind A4 paper */
+.studio-desk,
 .sketch-desk {
-  background-color: #ece5d5;
-  background-image:
-    repeating-linear-gradient(
-      -45deg,
-      rgba(58, 54, 48, 0.035),
-      rgba(58, 54, 48, 0.035) 1px,
-      transparent 1px,
-      transparent 10px
-    );
+  background-color: #eae5dc;
 }
 
-/* Crisp A4 document base (794px = 210mm at 96dpi, 1123px = 297mm) */
+/* =========================================================================
+   UNIFIED A4 & POSTER TEMPLATE PRINT CORE
+   Enforces crisp typography, Bangla script safety & overflow protection
+   across all 119 templates
+   ========================================================================= */
 .a4-sheet {
   width: 794px;
   min-height: 1123px;
@@ -175,10 +204,44 @@ select {
   font-variant-numeric: tabular-nums;
   box-sizing: border-box;
   position: relative;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+
+.a4-sheet * {
+  box-sizing: border-box;
+}
+
+/* Prevent flex/grid children inside any template from blowing out 794px width */
+.a4-sheet :is(section, header, footer, main, aside, article) {
+  min-width: 0;
 }
 
 .a4-sheet-serif {
   font-family: var(--font-serif);
+}
+
+/* BANGLA SCRIPT OPTICAL FIX (applies across all 119 templates automatically):
+   Wide letter-spacing & uppercase break Bangla juktakkhor (conjunct ligatures)
+   and clip vowel signs (matra/kar). Reset tracking & enforce clean leading. */
+.a4-sheet[data-doc-lang="bn"],
+.a4-sheet[data-doc-lang="bn"] *,
+[data-doc-lang="bn"] .a4-sheet,
+[data-doc-lang="bn"] .a4-sheet * {
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+}
+
+.a4-sheet[data-doc-lang="bn"] :is(h1, h2, h3, h4),
+[data-doc-lang="bn"] .a4-sheet :is(h1, h2, h3, h4) {
+  line-height: 1.32;
+  padding-top: 0.04em;
+  padding-bottom: 0.04em;
+}
+
+.a4-sheet[data-doc-lang="bn"] :is(p, li, td, th),
+[data-doc-lang="bn"] .a4-sheet :is(p, li, td, th) {
+  line-height: 1.54;
 }
 
 .a4-avoid-break {
@@ -192,7 +255,7 @@ a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid #1e5645;
+  outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
 
@@ -211,7 +274,7 @@ select:focus-visible {
   }
 }
 
-/* Print stylesheet for razor-sharp A4 PDF output */
+/* Print stylesheet for razor-sharp Vector A4 PDF output */
 @media print {
   @page {
     size: A4 portrait;

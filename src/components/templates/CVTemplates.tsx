@@ -57,7 +57,7 @@ type TitleStyle =
 
 type ExpVariant = 'standard' | 'timeline' | 'accent-bar' | 'card';
 
-export function CVTemplateRenderer({
+export const CVTemplateRenderer = React.memo(function CVTemplateRenderer({
   data,
   templateId,
   language,
@@ -843,7 +843,7 @@ export function CVTemplateRenderer({
     const showSigImg =
       customization?.showSignatureImage !== false && hasText(data.signatureImage);
     return (
-      <div className="a4-avoid-break leading-[1.52]" style={{ fontSize: fs(11.2) }}>
+      <div data-pdf-block="true" className="a4-avoid-break leading-[1.52]" style={{ fontSize: fs(11.2) }}>
         {hasText(data.declaration) && <p className="text-neutral-700">{data.declaration}</p>}
         <div className="mt-5 flex items-end justify-between gap-6">
           <div className="text-neutral-700">
@@ -2123,4 +2123,4 @@ export function CVTemplateRenderer({
       </div>
     </div>
   );
-}
+});

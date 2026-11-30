@@ -1,7 +1,10 @@
-import { toCanvas } from 'html-to-image';
-import { jsPDF } from 'jspdf';
 import { PageFormat } from '../types/builder';
-import { A4_WIDTH_PX, applySmartPageBreaks } from './pagination';
+import {
+  A4_HEIGHT_PX,
+  A4_WIDTH_PX,
+  applyPosterAutoFit,
+  applySmartPageBreaks,
+} from './pagination';
 
 const A4_WIDTH_MM = 210;
 const A4_HEIGHT_MM = 297;
@@ -15,12 +18,21 @@ export interface CustomSinglePageSize {
 
 async function waitForCloneAssets(clone: HTMLElement): Promise<void> {
   if (document.fonts && document.fonts.ready) {
-    await document.fonts.ready;
+    try {
+      await document.fonts.ready;
+    } catch {
+      // Continue if font readiness rejects
+    }
   }
+
   const imgs = Array.from(clone.querySelectorAll('img'));
   await Promise.all(
     imgs.map((img) => {
-      if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+      if (img.complete && img.naturalWidth > 0) {
+        return typeof img.decode === 'function'
+          ? img.decode().catch(() => undefined)
+          : Promise.resolve();
+      }
       return new Promise<void>((resolve) => {
         img.addEventListener('load', () => resolve(), { once: true });
         img.addEventListener('error', () => resolve(), { once: true });
@@ -42,10 +54,22 @@ function triggerBlobDownload(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
 }
 
+function getSafePixelRatio(
+  widthPx: number,
+  heightPx: number,
+  desiredRatio: number,
+  isCompactDevice: boolean
+): number {
+  // Guard iOS Safari / mobile browser canvas memory cap (~16.7M pixels max)
+  const maxCanvasPixels = isCompactDevice ? 12_500_000 : 28_000_000;
+  const maxRatio = Math.sqrt(maxCanvasPixels / Math.max(1, widthPx * heightPx));
+  return Math.max(1.25, Math.min(desiredRatio, Number(maxRatio.toFixed(2))));
+}
+
 /**
- * Clones the live unscaled document into an isolated container, runs DOM-aware smart pagination
- * (or exact single-page capture for multi-aspect-ratio posters), captures at high DPI,
- * and downloads a crisp PDF matching the exact page dimensions and orientation.
+ * Dynamically loads html-to-image + jsPDF on demand, clones the unscaled document
+ * into an isolated offscreen host, runs deterministic zero-cut pagination (or poster
+ * auto-fit), captures with mobile memory safety, and slices pages with zero drift.
  */
 export async function exportElementToA4Pdf(
   sourceElement: HTMLElement,
@@ -53,6 +77,11 @@ export async function exportElementToA4Pdf(
   pageFormat: PageFormat = '2-page',
   customSize?: CustomSinglePageSize
 ): Promise<void> {
+  const [{ toCanvas }, { jsPDF }] = await Promise.all([
+    import('html-to-image'),
+    import('jspdf'),
+  ]);
+
   const targetWidthPx = customSize ? customSize.widthPx : A4_WIDTH_PX;
 
   const host = document.createElement('div');
@@ -81,12 +110,21 @@ export async function exportElementToA4Pdf(
       typeof window !== 'undefined' &&
       (window.innerWidth < 768 || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent));
 
-    // Exact custom aspect-ratio single-page PDF (used for Posters in A4/1:1/4:5/9:16/16:9/Landscape)
+    // Exact custom aspect-ratio single-page PDF (Posters in A4/1:1/4:5/9:16/16:9/Landscape)
     if (customSize) {
+      applyPosterAutoFit(clone);
+
+      const pixelRatio = getSafePixelRatio(
+        customSize.widthPx,
+        customSize.heightPx,
+        isCompactDevice ? 1.85 : 2.15,
+        isCompactDevice
+      );
+
       const captureOptions = {
         width: customSize.widthPx,
         height: customSize.heightPx,
-        pixelRatio: isCompactDevice ? 1.85 : 2.1,
+        pixelRatio,
         backgroundColor: sheetBg,
         cacheBust: false,
         preferredFontFormat: 'woff2' as const,
@@ -127,16 +165,24 @@ export async function exportElementToA4Pdf(
       return;
     }
 
-    // Standard multi-page A4 export with zero-cut smart pagination
+    // Standard 1-Page / Multi-Page A4 export with zero-cut smart pagination
     const { totalPages, contentHeight } = applySmartPageBreaks(clone, {
       replicatePageFrames: true,
       pageFormat,
     });
 
+    const desiredRatio = isCompactDevice ? (totalPages > 1 ? 1.75 : 1.95) : 2.2;
+    const pixelRatio = getSafePixelRatio(
+      A4_WIDTH_PX,
+      contentHeight,
+      desiredRatio,
+      isCompactDevice
+    );
+
     const captureOptions = {
       width: A4_WIDTH_PX,
       height: contentHeight,
-      pixelRatio: isCompactDevice ? (totalPages > 1 ? 1.65 : 1.9) : 2.2,
+      pixelRatio,
       backgroundColor: sheetBg,
       cacheBust: false,
       preferredFontFormat: 'woff2' as const,
@@ -158,16 +204,20 @@ export async function exportElementToA4Pdf(
       compress: true,
     });
 
-    const pagePixelHeight = Math.round(canvas.height / totalPages);
+    // Exact unrounded page ratio prevents cumulative 1-3px drift on Page 2+
+    const scaleY = canvas.height / contentHeight;
+    const exactPageHeightPx = A4_HEIGHT_PX * scaleY;
 
     for (let pageIndex = 0; pageIndex < totalPages; pageIndex++) {
-      const sy = pageIndex * pagePixelHeight;
-      const sh = Math.min(pagePixelHeight, canvas.height - sy);
+      const sy = Math.round(pageIndex * exactPageHeightPx);
+      const nextSy = Math.round((pageIndex + 1) * exactPageHeightPx);
+      const targetSliceH = Math.max(1, nextSy - sy);
+      const sh = Math.min(targetSliceH, canvas.height - sy);
       if (sh <= 4) break;
 
       const pageCanvas = document.createElement('canvas');
       pageCanvas.width = canvas.width;
-      pageCanvas.height = pagePixelHeight;
+      pageCanvas.height = targetSliceH;
       const ctx = pageCanvas.getContext('2d');
       if (!ctx) continue;
 
@@ -199,6 +249,8 @@ export async function exportElementToPng(
   widthPx: number,
   heightPx: number
 ): Promise<void> {
+  const { toCanvas } = await import('html-to-image');
+
   const host = document.createElement('div');
   host.style.position = 'fixed';
   host.style.left = '0';
@@ -217,14 +269,26 @@ export async function exportElementToPng(
 
   try {
     await waitForCloneAssets(clone);
+    applyPosterAutoFit(clone);
 
     const sheetEl = clone.querySelector<HTMLElement>('.a4-sheet') || clone;
     const sheetBg = window.getComputedStyle(sheetEl).backgroundColor || '#ffffff';
 
+    const isCompactDevice =
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 768 || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent));
+
+    const pixelRatio = getSafePixelRatio(
+      widthPx,
+      heightPx,
+      isCompactDevice ? 1.8 : 2,
+      isCompactDevice
+    );
+
     const captureOptions = {
       width: widthPx,
       height: heightPx,
-      pixelRatio: 2,
+      pixelRatio,
       backgroundColor: sheetBg,
       cacheBust: false,
       preferredFontFormat: 'woff2' as const,

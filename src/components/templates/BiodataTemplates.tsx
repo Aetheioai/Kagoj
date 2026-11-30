@@ -41,7 +41,7 @@ interface BiodataRendererProps {
 
 const DISPLAY_SERIF = '"Cormorant Garamond", "Noto Serif Bengali", Georgia, serif';
 
-export function BiodataTemplateRenderer({
+export const BiodataTemplateRenderer = React.memo(function BiodataTemplateRenderer({
   data,
   templateId,
   language,
@@ -1174,22 +1174,22 @@ export function BiodataTemplateRenderer({
   const padY =
     spacing === 'tight'
       ? cornerVariant || hasOuterDoubleBorder
-        ? 42
+        ? 44
         : 32
       : spacing === 'airy'
-      ? 56
+      ? 58
       : cornerVariant || hasOuterDoubleBorder
-      ? 50
+      ? 52
       : 42;
   const padX =
     spacing === 'tight'
       ? cornerVariant || hasOuterDoubleBorder
-        ? 46
+        ? 50
         : 38
       : spacing === 'airy'
-      ? 60
+      ? 62
       : cornerVariant || hasOuterDoubleBorder
-      ? 54
+      ? 56
       : 46;
 
   const renderInvocationInner = () =>
@@ -1486,4 +1486,4 @@ export function BiodataTemplateRenderer({
       )}
     </div>
   );
-}
+});

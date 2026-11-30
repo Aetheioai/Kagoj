@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   Eye,
   Maximize2,
   Minimize2,
+  Search,
   X,
   ZoomIn,
   ZoomOut,
@@ -26,6 +27,7 @@ import {
   PageFormat,
   PosterAspectRatio,
   PosterData,
+  TemplateMeta,
   getPosterAspectSpec,
 } from '../types/builder';
 import { LABELS } from '../data/i18n';
@@ -63,53 +65,267 @@ import {
   toBanglaDigits,
 } from '../utils/storage';
 import { DocumentRenderer } from './DocumentRenderer';
-import { SketchUnderline } from './SketchChrome';
 
-function ScaledMiniA4({
+/**
+ * Viewport-Gated Lazy Miniature A4 Preview.
+ * Only mounts the full 794px template DOM once the card nears the viewport,
+ * and shares a single scale factor calculated by the parent grid (1 ResizeObserver
+ * instead of 37 separate observers).
+ */
+function LazyMiniCanvas({
+  canvasWidth,
+  canvasHeight,
+  scale,
+  accent,
+  measureRef,
   children,
-  canvasWidth = 794,
-  canvasHeight = 1123,
 }: {
+  canvasWidth: number;
+  canvasHeight: number;
+  scale: number;
+  accent: string;
+  measureRef?: React.Ref<HTMLDivElement>;
   children: React.ReactNode;
-  canvasWidth?: number;
-  canvasHeight?: number;
 }) {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.32);
+  const localRef = useRef<HTMLDivElement>(null);
+  const [hasEntered, setHasEntered] = useState(false);
+
+  const setRefs = useCallback(
+    (node: HTMLDivElement | null) => {
+      localRef.current = node;
+      if (typeof measureRef === 'function') {
+        measureRef(node);
+      } else if (measureRef && 'current' in measureRef) {
+        (measureRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      }
+    },
+    [measureRef]
+  );
 
   useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const update = () => {
-      if (el.clientWidth > 0) {
-        setScale(el.clientWidth / canvasWidth);
-      }
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [canvasWidth]);
+    const el = localRef.current;
+    if (!el || hasEntered) return;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setHasEntered(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setHasEntered(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '360px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasEntered]);
 
   return (
     <div
-      ref={boxRef}
-      className="w-full bg-white border border-[#24211d]/15 overflow-hidden relative mb-2.5 rounded-sm"
+      ref={setRefs}
+      className="w-full bg-white border border-[#e5e0d8] overflow-hidden relative rounded-md"
       style={{ aspectRatio: `${canvasWidth} / ${canvasHeight}` }}
     >
-      <div
-        className="origin-top-left pointer-events-none select-none"
-        style={{
-          width: `${canvasWidth}px`,
-          height: `${canvasHeight}px`,
-          transform: `scale(${scale})`,
-        }}
-      >
-        {children}
-      </div>
+      {hasEntered ? (
+        <div
+          className="origin-top-left pointer-events-none select-none"
+          style={{
+            width: `${canvasWidth}px`,
+            height: `${canvasHeight}px`,
+            transform: `scale(${scale})`,
+          }}
+        >
+          {children}
+        </div>
+      ) : (
+        <div className="w-full h-full p-4 flex flex-col justify-between bg-white">
+          <div className="space-y-2.5">
+            <div className="h-2.5 w-2/3 rounded-sm opacity-25" style={{ backgroundColor: accent }} />
+            <div className="h-1.5 w-1/2 rounded-sm bg-[#e5e0d8]" />
+            <div className="h-px w-full bg-[#f0ece4] my-2" />
+            <div className="space-y-1.5">
+              <div className="h-1.5 w-full rounded-sm bg-[#f0ece4]" />
+              <div className="h-1.5 w-5/6 rounded-sm bg-[#f0ece4]" />
+              <div className="h-1.5 w-4/5 rounded-sm bg-[#f0ece4]" />
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <div className="h-1.5 w-full rounded-sm bg-[#f5f2eb]" />
+            <div className="h-1.5 w-3/4 rounded-sm bg-[#f5f2eb]" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+interface TemplateCardProps {
+  tpl: TemplateMeta;
+  mode: AppMode;
+  language: DocLanguage;
+  pageFormat: PageFormat;
+  isSelected: boolean;
+  thumbWidth: number;
+  thumbHeight: number;
+  thumbScale: number;
+  measureRef?: React.Ref<HTMLDivElement>;
+  customization: DocCustomization;
+  cv: CVData;
+  biodata: BiodataData;
+  jobApp: JobAppData;
+  officeLetter: OfficeLetterData;
+  poster: PosterData;
+  invoice: InvoiceData;
+  onUseTemplate: (id: string) => void;
+  onOpenPreview: (id: string) => void;
+  onInspectInvoiceCode?: (id: string) => void;
+}
+
+const TemplateCard = memo(function TemplateCard({
+  tpl,
+  mode,
+  language,
+  pageFormat,
+  isSelected,
+  thumbWidth,
+  thumbHeight,
+  thumbScale,
+  measureRef,
+  customization,
+  cv,
+  biodata,
+  jobApp,
+  officeLetter,
+  poster,
+  invoice,
+  onUseTemplate,
+  onOpenPreview,
+  onInspectInvoiceCode,
+}: TemplateCardProps) {
+  const isBn = language === 'bn';
+
+  return (
+    <article
+      onClick={() => onUseTemplate(tpl.id)}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onUseTemplate(tpl.id);
+        }
+      }}
+      className={`group text-left p-2.5 sm:p-3 rounded-xl cursor-pointer transition-all duration-150 relative flex flex-col border ${
+        isSelected
+          ? 'bg-[#eaf3f0]/55 border-[#164e3f] ring-1 ring-[#164e3f]'
+          : 'bg-white border-[#e5e0d8] hover:border-[#1a1816]/45 hover:shadow-[0_4px_14px_rgba(26,24,22,0.06)]'
+      }`}
+    >
+      <div className="relative mb-2.5">
+        <LazyMiniCanvas
+          canvasWidth={thumbWidth}
+          canvasHeight={thumbHeight}
+          scale={thumbScale}
+          accent={tpl.accent}
+          measureRef={measureRef}
+        >
+          <DocumentRenderer
+            mode={mode}
+            templateId={tpl.id}
+            language={language}
+            customization={customization}
+            pageFormat={pageFormat}
+            cv={cv}
+            biodata={biodata}
+            jobApp={jobApp}
+            officeLetter={officeLetter}
+            poster={poster}
+            invoice={invoice}
+          />
+        </LazyMiniCanvas>
+
+        {isSelected && (
+          <div className="absolute top-2 left-2 w-6 h-6 bg-[#164e3f] text-white flex items-center justify-center rounded-full shadow-xs">
+            <Check className="w-3.5 h-3.5" />
+          </div>
+        )}
+
+        {/* Single Clean Preview Button (no duplicate buttons) */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenPreview(tpl.id);
+          }}
+          title={isBn ? 'বড় করে প্রিভিউ দেখুন' : 'Preview template'}
+          aria-label={isBn ? 'বড় করে প্রিভিউ দেখুন' : 'Preview template'}
+          className="absolute top-2 right-2 px-2 py-1.5 min-h-[32px] rounded-lg bg-[#1a1816]/80 text-white text-[11px] font-medium inline-flex items-center gap-1 shadow-xs opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer hover:bg-[#164e3f]"
+        >
+          <Eye className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">{isBn ? 'প্রিভিউ' : 'Preview'}</span>
+        </button>
+      </div>
+
+      <div className="px-0.5 flex-1 flex flex-col justify-between gap-2">
+        <div>
+          <div className="flex items-center gap-1.5">
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+              style={{ backgroundColor: tpl.accent }}
+            />
+            <h3 className="text-xs sm:text-[13px] font-semibold text-[#1a1816] truncate">
+              {isBn ? tpl.nameBn : tpl.name}
+            </h3>
+          </div>
+          <p className="hidden sm:line-clamp-1 text-xs text-[#635e56] mt-0.5 pl-4">
+            {isBn ? tpl.descriptionBn : tpl.description}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-1.5 pt-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUseTemplate(tpl.id);
+            }}
+            className={`flex-1 py-1.5 px-2.5 min-h-[36px] text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+              isSelected
+                ? 'bg-[#164e3f] text-white'
+                : 'bg-[#f8f6f1] text-[#1a1816] border border-[#e5e0d8] group-hover:bg-[#1a1816] group-hover:text-white group-hover:border-[#1a1816]'
+            }`}
+          >
+            <span className="truncate">{isBn ? 'ব্যবহার করুন' : 'Use Template'}</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          </button>
+
+          {mode === 'invoice' && onInspectInvoiceCode && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onInspectInvoiceCode(tpl.id);
+              }}
+              title={
+                isBn
+                  ? 'এই ক্যাশ মেমো টেমপ্লেটের HTML / React কোড দেখুন'
+                  : 'View HTML / React code'
+              }
+              aria-label={isBn ? 'কোড দেখুন' : 'View code'}
+              className="p-2 min-h-[36px] min-w-[36px] text-xs font-semibold rounded-lg border border-[#e5e0d8] bg-white text-[#635e56] hover:border-[#164e3f] hover:text-[#164e3f] inline-flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+            >
+              <Code2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+});
 
 interface TemplateGalleryProps {
   mode: AppMode;
@@ -153,14 +369,18 @@ export function TemplateGallery({
   const L = LABELS[language];
   const isBn = language === 'bn';
   const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [previewTemplateId, setPreviewTemplateId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [previewZoom, setPreviewZoom] = useState<'fit' | number>('fit');
   const [fitScale, setFitScale] = useState<number>(0.85);
+  const [thumbScale, setThumbScale] = useState<number>(0.3);
   const previewStageRef = useRef<HTMLDivElement>(null);
+  const firstThumbRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setActiveCategory('all');
+    setSearchQuery('');
     setPreviewTemplateId(null);
   }, [mode]);
 
@@ -171,15 +391,25 @@ export function TemplateGallery({
     return isBn ? EXTRA_CATEGORIES_BN[mode] : EXTRA_CATEGORIES_EN[mode];
   }, [mode, isBn, L.ui.cvCategories, L.ui.biodataCategories]);
 
-  const selectedTemplate = useMemo(
-    () => getTemplateById(mode, selectedTemplateId),
-    [mode, selectedTemplateId]
-  );
-
   const filtered = useMemo(() => {
-    if (activeCategory === 'all') return templates;
-    return templates.filter((t) => t.category === activeCategory);
-  }, [templates, activeCategory]);
+    const q = searchQuery.trim().toLowerCase();
+    return templates.filter((t) => {
+      if (activeCategory !== 'all' && t.category !== activeCategory) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.nameBn.toLowerCase().includes(q) ||
+        t.description.toLowerCase().includes(q) ||
+        t.descriptionBn.toLowerCase().includes(q)
+      );
+    });
+  }, [templates, activeCategory, searchQuery]);
+
+  // Stable customization object for gallery thumbnails (clears custom accent so each template shows native palette)
+  const galleryCustomization = useMemo<DocCustomization>(
+    () => ({ ...customization, accentColor: '' }),
+    [customization]
+  );
 
   const previewCV = useMemo(() => {
     if (hasAnyCVData(cv)) return cv;
@@ -210,57 +440,79 @@ export function TemplateGallery({
   );
 
   const hasUserPoster = useMemo(() => hasAnyPosterData(poster), [poster]);
+  const samplePosterTolet = useMemo(
+    () => (hasUserPoster ? poster : isBn ? SAMPLE_POSTER_TOLET_BN : SAMPLE_POSTER_TOLET_EN),
+    [hasUserPoster, poster, isBn]
+  );
+  const samplePosterTuition = useMemo(
+    () => (hasUserPoster ? poster : isBn ? SAMPLE_POSTER_TUITION_BN : SAMPLE_POSTER_TUITION_EN),
+    [hasUserPoster, poster, isBn]
+  );
+
   const previewInvoice = useMemo(
     () => (hasAnyInvoiceData(invoice) ? invoice : isBn ? SAMPLE_INVOICE_BN : SAMPLE_INVOICE_EN),
     [invoice, isBn]
   );
 
-  const getThumbnailBiodata = (tplId: string): BiodataData => {
-    if (hasUserBiodata) return previewBiodata;
-    if (
-      tplId === 'sindoor-alpona-hindu' ||
-      tplId === 'banarasi-crimson-gold' ||
-      tplId === 'marigold-gaye-holud'
-    ) {
-      return { ...previewBiodata, invocationPreset: 'om' };
-    }
-    if (tplId === 'shantiniketan-lotus' || tplId === 'kalighat-ivory-vermilion') {
-      return { ...previewBiodata, invocationPreset: 'shri_durga_bn' };
-    }
-    if (
-      tplId === 'cathedral-ivory-gold' ||
-      tplId === 'olive-chapel-sage' ||
-      tplId === 'midnight-stella-christian' ||
-      tplId === 'dove-pearl-minimal'
-    ) {
-      return { ...previewBiodata, invocationPreset: 'christian_blessing' };
-    }
-    if (
-      tplId === 'saffron-dharmachakra' ||
-      tplId === 'bodhi-serenity-jade' ||
-      tplId === 'chittagong-hill-weave' ||
-      tplId === 'lotus-stupa-ivory'
-    ) {
-      return { ...previewBiodata, invocationPreset: 'buddhist_namo' };
-    }
-    return previewBiodata;
-  };
+  // Memoized biodata variants so memoized TemplateCard doesn't receive fresh objects per render
+  const biodataVariants = useMemo(
+    () => ({
+      default: previewBiodata,
+      om: hasUserBiodata ? previewBiodata : { ...previewBiodata, invocationPreset: 'om' as const },
+      durga: hasUserBiodata
+        ? previewBiodata
+        : { ...previewBiodata, invocationPreset: 'shri_durga_bn' as const },
+      christian: hasUserBiodata
+        ? previewBiodata
+        : { ...previewBiodata, invocationPreset: 'christian_blessing' as const },
+      buddhist: hasUserBiodata
+        ? previewBiodata
+        : { ...previewBiodata, invocationPreset: 'buddhist_namo' as const },
+    }),
+    [previewBiodata, hasUserBiodata]
+  );
 
-  const getThumbnailPoster = (category: string): PosterData => {
-    if (hasUserPoster) return poster;
-    if (category === 'tuition') {
-      return isBn ? SAMPLE_POSTER_TUITION_BN : SAMPLE_POSTER_TUITION_EN;
-    }
-    return isBn ? SAMPLE_POSTER_TOLET_BN : SAMPLE_POSTER_TOLET_EN;
-  };
+  const getThumbnailBiodata = useCallback(
+    (tplId: string): BiodataData => {
+      if (hasUserBiodata) return biodataVariants.default;
+      if (
+        tplId === 'sindoor-alpona-hindu' ||
+        tplId === 'banarasi-crimson-gold' ||
+        tplId === 'marigold-gaye-holud'
+      ) {
+        return biodataVariants.om;
+      }
+      if (tplId === 'shantiniketan-lotus' || tplId === 'kalighat-ivory-vermilion') {
+        return biodataVariants.durga;
+      }
+      if (
+        tplId === 'cathedral-ivory-gold' ||
+        tplId === 'olive-chapel-sage' ||
+        tplId === 'midnight-stella-christian' ||
+        tplId === 'dove-pearl-minimal'
+      ) {
+        return biodataVariants.christian;
+      }
+      if (
+        tplId === 'saffron-dharmachakra' ||
+        tplId === 'bodhi-serenity-jade' ||
+        tplId === 'chittagong-hill-weave' ||
+        tplId === 'lotus-stupa-ivory'
+      ) {
+        return biodataVariants.buddhist;
+      }
+      return biodataVariants.default;
+    },
+    [hasUserBiodata, biodataVariants]
+  );
 
   const headingByMode: Record<AppMode, { en: string; bn: string }> = {
-    cv: { en: 'Choose a Bangladeshi CV Template', bn: 'বাংলাদেশি সিভি টেমপ্লেট বেছে নিন' },
-    biodata: { en: 'Choose a Marriage Biodata Template', bn: 'বিবাহের বায়োডাটা টেমপ্লেট বেছে নিন' },
-    job_app: { en: 'Choose a Job Application Template', bn: 'চাকরির আবেদনপত্র টেমপ্লেট বেছে নিন' },
-    office_letter: { en: 'Choose an Office Letter Template', bn: 'দরখাস্ত ও চিঠির টেমপ্লেট বেছে নিন' },
-    poster: { en: 'Choose a To-Let / Tuition Poster Template', bn: 'টু-লেট ও টিউশন পোস্টার বেছে নিন' },
-    invoice: { en: 'Choose an Invoice / Cash Memo Template', bn: 'ইনভয়েস ও ক্যাশ মেমো বেছে নিন' },
+    cv: { en: 'Bangladeshi CV Templates', bn: 'বাংলাদেশি সিভি টেমপ্লেট' },
+    biodata: { en: 'Marriage Biodata Templates', bn: 'বিবাহের বায়োডাটা টেমপ্লেট' },
+    job_app: { en: 'Job Application Templates', bn: 'চাকরির আবেদনপত্র টেমপ্লেট' },
+    office_letter: { en: 'Office Letter Templates', bn: 'দরখাস্ত ও চিঠির টেমপ্লেট' },
+    poster: { en: 'To-Let & Tuition Posters', bn: 'টু-লেট ও টিউশন পোস্টার' },
+    invoice: { en: 'Invoice & Cash Memo Templates', bn: 'ইনভয়েস ও ক্যাশ মেমো টেমপ্লেট' },
   };
 
   const supportsPageFormatToggle = mode === 'cv' || mode === 'biodata';
@@ -271,6 +523,21 @@ export function TemplateGallery({
     mode === 'poster' &&
     (posterSpec.id === 'a4-landscape' || posterSpec.id === '16:9');
 
+  // Single shared ResizeObserver measuring column width for the entire grid
+  useEffect(() => {
+    const el = firstThumbRef.current;
+    if (!el) return;
+    const update = () => {
+      if (el.clientWidth > 0) {
+        setThumbScale(el.clientWidth / thumbWidth);
+      }
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [thumbWidth, filtered.length, isWidePoster]);
+
   const previewIndex = useMemo(
     () => (previewTemplateId ? filtered.findIndex((t) => t.id === previewTemplateId) : -1),
     [filtered, previewTemplateId]
@@ -280,11 +547,27 @@ export function TemplateGallery({
     [mode, previewTemplateId]
   );
 
-  const openPreview = (id: string, startFullscreen = false) => {
+  const openPreview = useCallback((id: string) => {
     setPreviewTemplateId(id);
-    setIsFullscreen(startFullscreen);
+    setIsFullscreen(false);
     setPreviewZoom('fit');
-  };
+  }, []);
+
+  const handleUseTemplate = useCallback(
+    (id: string) => {
+      onSelectTemplate(id);
+      onContinueToEditor(id);
+    },
+    [onSelectTemplate, onContinueToEditor]
+  );
+
+  const handleCodeInspect = useCallback(
+    (id: string) => {
+      onSelectTemplate(id);
+      onInspectInvoiceCode?.(id);
+    },
+    [onSelectTemplate, onInspectInvoiceCode]
+  );
 
   useEffect(() => {
     if (!previewTemplateId) return;
@@ -313,7 +596,11 @@ export function TemplateGallery({
         }
       } else if (e.key === 'ArrowLeft' && previewIndex > 0) {
         setPreviewTemplateId(filtered[previewIndex - 1].id);
-      } else if (e.key === 'ArrowRight' && previewIndex >= 0 && previewIndex < filtered.length - 1) {
+      } else if (
+        e.key === 'ArrowRight' &&
+        previewIndex >= 0 &&
+        previewIndex < filtered.length - 1
+      ) {
         setPreviewTemplateId(filtered[previewIndex + 1].id);
       }
     };
@@ -324,302 +611,197 @@ export function TemplateGallery({
   const effectivePreviewScale = previewZoom === 'fit' ? fitScale : previewZoom;
 
   return (
-    <div className="max-w-[1380px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-28 space-y-5 sm:space-y-6">
-      {/* Gallery Header Row */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-dashed border-[#3a3630]/30">
-        <div>
+    <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5">
+      {/* Gallery Header */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-[#e5e0d8]">
+        <div className="space-y-1.5">
           <button
             type="button"
             onClick={onBackToPurpose}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5c564d] hover:text-[#24211d] mb-2 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#635e56] hover:text-[#1a1816] cursor-pointer transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            {isBn ? 'অন্য ডকুমেন্ট বেছে নিন' : 'All document types'}
+            {isBn ? 'সব ডকুমেন্ট' : 'All document types'}
           </button>
-          <h1 className="sketch-heading text-3xl sm:text-4xl text-[#24211d] leading-tight">
-            {isBn
-              ? `${headingByMode[mode].bn} (${toBanglaDigits(templates.length)}টি)`
-              : `${headingByMode[mode].en} (${templates.length})`}
-          </h1>
-          <SketchUnderline className="w-40 h-2.5 mt-1" />
-          <p className="text-xs sm:text-sm text-[#5c564d] mt-1.5">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 className="editorial-heading text-3xl sm:text-4xl text-[#1a1816] leading-tight">
+              {isBn ? headingByMode[mode].bn : headingByMode[mode].en}
+            </h1>
+            <span className="text-xs sm:text-sm text-[#635e56] tabular-nums">
+              {isBn
+                ? `${toBanglaDigits(filtered.length)} / ${toBanglaDigits(templates.length)}টি ডিজাইন`
+                : `${filtered.length} of ${templates.length} templates`}
+            </span>
+          </div>
+          <p className="text-xs sm:text-sm text-[#635e56]">
             {mode === 'poster'
               ? isBn
-                ? 'যেকোনো সাইজ (A4, ১:১, ৪:৫, ৯:১৬, ১৬:৯) বেছে নিন — প্রিন্টের PDF অথবা ফেসবুক/হোয়াটসঅ্যাপের PNG ডাউনলোড করুন।'
-                : 'Preview all 15 layouts in any aspect ratio — export print-ready PDF or high-res PNG for social sharing.'
-              : mode === 'invoice'
-              ? isBn
-                ? 'ডিজাইন বেছে নিন অথবা প্রতিটি টেমপ্লেটের "কোড" বাটনে ক্লিক করে HTML / React কোড নিন।'
-                : 'Pick a layout to customize and export, or click Code on any Cash Memo template to use it in your own app.'
+                ? 'যেকোনো অনুপাত বেছে নিন — প্রিন্টের PDF বা সোশ্যাল মিডিয়ার PNG ডাউনলোড করুন।'
+                : 'Choose any size ratio below — export print-ready PDF or crisp PNG.'
               : isBn
-              ? 'পছন্দের ডিজাইন বেছে নিন — পরের ধাপে সবকিছু নিজের মতো কাস্টমাইজ করে A4 PDF ডাউনলোড করবেন।'
-              : 'Pick your favorite layout below. Next you can customize every detail live and download a crisp A4 PDF.'}
+              ? 'যেকোনো ডিজাইনে ক্লিক করে সরাসরি এডিট শুরু করুন।'
+              : 'Click any template to open the editor immediately, or preview full-size first.'}
           </p>
         </div>
 
-        {/* Live 1-Page / 2-Page Format Toggle (CV & Biodata only) */}
+        {/* Contextual Format Switcher */}
         {supportsPageFormatToggle && (
-          <div className="flex items-center gap-3 shrink-0">
-            <div
-              className="inline-flex p-0.5 bg-[#f3ede0] border border-[#3a3630]/55"
-              style={{ borderRadius: '9px' }}
-            >
-              <button
-                type="button"
-                onClick={() => onChangePageFormat('1-page')}
-                className={`px-3.5 py-1.5 text-xs font-bold rounded-md cursor-pointer whitespace-nowrap transition-colors ${
-                  pageFormat === '1-page'
-                    ? 'bg-[#24211d] text-[#fffdf8]'
-                    : 'text-[#5c564d] hover:text-[#24211d]'
-                }`}
-              >
-                {L.ui.onePageLabel}
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangePageFormat('2-page')}
-                className={`px-3.5 py-1.5 text-xs font-bold rounded-md cursor-pointer whitespace-nowrap transition-colors ${
-                  pageFormat === '2-page'
-                    ? 'bg-[#24211d] text-[#fffdf8]'
-                    : 'text-[#5c564d] hover:text-[#24211d]'
-                }`}
-              >
-                {L.ui.twoPageLabel}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Live Poster Aspect Ratio Switcher */}
-        {mode === 'poster' && onChangePosterAspectRatio && (
-          <div className="flex flex-col items-start md:items-end gap-1 shrink-0 max-w-full">
-            <span className="text-[11px] font-semibold text-[#5c564d]">
-              {isBn ? 'পোস্টারের সাইজ (Aspect Ratio):' : 'Poster Aspect Ratio:'}
-            </span>
-            <div
-              className="inline-flex p-0.5 bg-[#f3ede0] border border-[#3a3630]/55 overflow-x-auto max-w-full no-scrollbar"
-              style={{ borderRadius: '9px' }}
-              role="group"
-              aria-label="Poster aspect ratio"
-            >
-              {POSTER_ASPECT_RATIOS.map((spec) => {
-                const active = posterSpec.id === spec.id;
-                return (
-                  <button
-                    key={spec.id}
-                    type="button"
-                    onClick={() => onChangePosterAspectRatio(spec.id)}
-                    className={`px-2.5 py-1.5 text-xs font-bold rounded-md cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                      active
-                        ? 'bg-[#1e5645] text-[#fffdf8]'
-                        : 'text-[#5c564d] hover:text-[#24211d]'
-                    }`}
-                  >
-                    {isBn ? spec.shortBn : spec.shortEn}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Category Filter Bar */}
-      <div className="flex flex-nowrap sm:flex-wrap gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar -mx-3.5 px-3.5 sm:mx-0 sm:px-0 pb-1">
-        {Object.entries(categories).map(([key, label]) => {
-          const isActive = activeCategory === key;
-          return (
+          <div className="inline-flex p-1 bg-[#f0ece4] border border-[#e5e0d8] rounded-lg self-start md:self-auto shrink-0">
             <button
-              key={key}
               type="button"
-              onClick={() => setActiveCategory(key)}
-              className={`px-3 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                isActive
-                  ? 'bg-[#24211d] text-[#fffdf8] border-[#24211d]'
-                  : 'bg-[#fffdf8] text-[#5c564d] border-[#3a3630]/35 hover:border-[#24211d]'
+              onClick={() => onChangePageFormat('1-page')}
+              className={`px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap transition-colors ${
+                pageFormat === '1-page'
+                  ? 'bg-white text-[#1a1816] shadow-xs'
+                  : 'text-[#635e56] hover:text-[#1a1816]'
               }`}
             >
-              {label}
+              {L.ui.onePageLabel}
             </button>
-          );
-        })}
-      </div>
-
-      {/* Responsive Miniature Template Grid */}
-      <div
-        className={
-          isWidePoster
-            ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5'
-            : 'grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-5'
-        }
-      >
-        {filtered.map((tpl) => {
-          const isSelected = tpl.id === selectedTemplateId;
-          return (
-            <div
-              key={tpl.id}
-              onClick={() => onSelectTemplate(tpl.id)}
-              onDoubleClick={() => {
-                onSelectTemplate(tpl.id);
-                onContinueToEditor(tpl.id);
-              }}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelectTemplate(tpl.id);
-                }
-              }}
-              className={`group text-left p-2 sm:p-3 cursor-pointer transition-transform relative flex flex-col ${
-                isSelected
-                  ? 'bg-[#eef5f2] border-2 border-[#1e5645] shadow-[3px_3px_0px_#1e5645] sm:shadow-[4px_4px_0px_#1e5645]'
-                  : 'bg-[#fffdf8] border-[1.5px] border-[#3a3630]/45 hover:border-[#24211d] hover:-translate-y-0.5'
+            <button
+              type="button"
+              onClick={() => onChangePageFormat('2-page')}
+              className={`px-3.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap transition-colors ${
+                pageFormat === '2-page'
+                  ? 'bg-white text-[#1a1816] shadow-xs'
+                  : 'text-[#635e56] hover:text-[#1a1816]'
               }`}
-              style={{ borderRadius: '12px' }}
             >
-              <div className="relative">
-                <ScaledMiniA4 canvasWidth={thumbWidth} canvasHeight={thumbHeight}>
-                  <DocumentRenderer
-                    mode={mode}
-                    templateId={tpl.id}
-                    language={language}
-                    customization={{ ...customization, accentColor: '' }}
-                    pageFormat={pageFormat}
-                    cv={previewCV}
-                    biodata={getThumbnailBiodata(tpl.id)}
-                    jobApp={previewJobApp}
-                    officeLetter={previewOfficeLetter}
-                    poster={getThumbnailPoster(tpl.category)}
-                    invoice={previewInvoice}
-                  />
-                </ScaledMiniA4>
-                {isSelected && (
-                  <div className="absolute top-2.5 right-2.5 w-6 h-6 bg-[#1e5645] text-white flex items-center justify-center rounded-full shadow">
-                    <Check className="w-3.5 h-3.5" />
-                  </div>
-                )}
+              {L.ui.twoPageLabel}
+            </button>
+          </div>
+        )}
+
+        {mode === 'poster' && onChangePosterAspectRatio && (
+          <div
+            className="inline-flex p-1 bg-[#f0ece4] border border-[#e5e0d8] rounded-lg overflow-x-auto max-w-full no-scrollbar self-start md:self-auto shrink-0"
+            role="group"
+            aria-label="Poster aspect ratio"
+          >
+            {POSTER_ASPECT_RATIOS.map((spec) => {
+              const active = posterSpec.id === spec.id;
+              return (
                 <button
+                  key={spec.id}
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openPreview(tpl.id, false);
-                  }}
-                  title={isBn ? 'বড় করে প্রিভিউ দেখুন' : 'Preview template'}
-                  aria-label={isBn ? 'বড় করে প্রিভিউ দেখুন' : 'Preview template'}
-                  className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-[#24211d]/85 text-[#fffdf8] text-[11px] font-semibold inline-flex items-center gap-1 shadow opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer hover:bg-[#1e5645]"
+                  onClick={() => onChangePosterAspectRatio(spec.id)}
+                  className={`px-2.5 py-1.5 min-h-[36px] text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'bg-[#164e3f] text-white'
+                      : 'text-[#635e56] hover:text-[#1a1816]'
+                  }`}
                 >
-                  <Maximize2 className="w-3 h-3" />
-                  <span>{isBn ? 'প্রিভিউ' : 'Preview'}</span>
+                  {isBn ? spec.shortBn : spec.shortEn}
                 </button>
-              </div>
-
-              <div className="px-0.5 space-y-1 flex-1 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center gap-1.5 sm:gap-2">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/15"
-                      style={{ backgroundColor: tpl.accent }}
-                    />
-                    <span className="text-xs sm:text-sm font-bold text-[#24211d] truncate">
-                      {isBn ? tpl.nameBn : tpl.name}
-                    </span>
-                  </div>
-                  <p className="hidden sm:line-clamp-2 text-xs leading-snug text-[#5c564d] mt-0.5 pl-4.5">
-                    {isBn ? tpl.descriptionBn : tpl.description}
-                  </p>
-                </div>
-
-                <div className="pt-2 mt-1 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openPreview(tpl.id, false);
-                    }}
-                    title={isBn ? 'প্রিভিউ দেখুন' : 'Preview template'}
-                    className="py-1.5 px-2.5 text-[11px] sm:text-xs font-bold rounded-lg border border-[#3a3630]/35 bg-[#fffdf8] text-[#24211d] hover:border-[#24211d] hover:bg-[#f3ede0] inline-flex items-center justify-center gap-1 cursor-pointer shrink-0 transition-colors"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span className="hidden min-[440px]:inline">{isBn ? 'প্রিভিউ' : 'Preview'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onSelectTemplate(tpl.id);
-                      onContinueToEditor(tpl.id);
-                    }}
-                    className={`flex-1 py-1.5 px-2 sm:px-3 text-[11px] sm:text-xs font-bold rounded-lg inline-flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-                      isSelected
-                        ? 'bg-[#1e5645] text-[#fffdf8]'
-                        : 'bg-[#f3ede0] text-[#24211d] group-hover:bg-[#24211d] group-hover:text-[#fffdf8]'
-                    }`}
-                  >
-                    <span className="truncate">{isBn ? 'বেছে নিন' : 'Use Template'}</span>
-                    <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                  </button>
-
-                  {mode === 'invoice' && onInspectInvoiceCode && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectTemplate(tpl.id);
-                        onInspectInvoiceCode(tpl.id);
-                      }}
-                      title={
-                        isBn
-                          ? 'এই ক্যাশ মেমো টেমপ্লেটের HTML / React কোড দেখুন'
-                          : 'View & copy HTML / React code for this template'
-                      }
-                      className="py-1.5 px-2.5 text-[11px] sm:text-xs font-bold rounded-lg border border-[#3a3630]/40 bg-[#fffdf8] text-[#24211d] hover:border-[#1e5645] hover:text-[#1e5645] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                    >
-                      <Code2 className="w-3.5 h-3.5" />
-                      <span>{isBn ? 'কোড' : 'Code'}</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Sticky Bottom Continue Bar */}
-      <div className="fixed bottom-0 inset-x-0 z-30 bg-[#faf7f0]/95 backdrop-blur-sm border-t border-[#3a3630]/30 px-3.5 sm:px-6 pt-3 safe-bottom">
-        <div className="max-w-[1380px] mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="w-3 h-3 rounded-full shrink-0 border border-black/15"
-              style={{ backgroundColor: selectedTemplate.accent }}
-            />
-            <div className="min-w-0">
-              <div className="text-[11px] text-[#6f685e] leading-tight">
-                {isBn ? 'নির্বাচিত টেমপ্লেট' : 'Selected'}
-              </div>
-              <div className="text-xs sm:text-sm font-bold text-[#24211d] truncate">
-                {isBn ? selectedTemplate.nameBn : selectedTemplate.name}
-              </div>
-            </div>
-          </div>
+      {/* Filter & Search Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-nowrap sm:flex-wrap gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 pb-0.5">
+          {Object.entries(categories).map(([key, label]) => {
+            const isActive = activeCategory === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveCategory(key)}
+                className={`px-3 py-1.5 min-h-[38px] text-xs sm:text-[13px] font-medium rounded-lg border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                  isActive
+                    ? 'bg-[#1a1816] text-white border-[#1a1816]'
+                    : 'bg-white text-[#635e56] border-[#e5e0d8] hover:border-[#1a1816] hover:text-[#1a1816]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
 
-          <button
-            type="button"
-            onClick={() => onContinueToEditor(selectedTemplate.id)}
-            className="sketch-btn px-4 sm:px-6 py-2.5 text-xs sm:text-sm font-bold bg-[#1e5645] text-[#fffdf8] inline-flex items-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <span>{isBn ? 'তথ্য লিখুন' : 'Add Your Info'}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+        <div className="relative w-full sm:w-64 shrink-0">
+          <Search className="w-4 h-4 text-[#8c867c] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={isBn ? 'টেমপ্লেট খুঁজুন...' : 'Search templates...'}
+            className="w-full pl-9 pr-8 py-2 min-h-[40px] text-sm bg-white border border-[#e5e0d8] rounded-lg text-[#1a1816] placeholder:text-[#9e978c] focus:outline-none focus:border-[#164e3f]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#8c867c] hover:text-[#1a1816] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Responsive Lazy Template Grid */}
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-[#e5e0d8] rounded-xl py-12 px-6 text-center space-y-2">
+          <p className="text-sm font-semibold text-[#1a1816]">
+            {isBn ? 'কোনো টেমপ্লেট পাওয়া যায়নি' : 'No matching templates found'}
+          </p>
+          <p className="text-xs text-[#635e56]">
+            {isBn ? 'অন্য শব্দ দিয়ে খুঁজুন অথবা সব ক্যাটাগরি দেখুন।' : 'Try a different keyword or reset the category filter.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveCategory('all');
+              setSearchQuery('');
+            }}
+            className="mt-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#1a1816] text-white cursor-pointer"
+          >
+            {isBn ? 'সব টেমপ্লেট দেখুন' : 'Show all templates'}
+          </button>
+        </div>
+      ) : (
+        <div
+          className={
+            isWidePoster
+              ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5'
+              : 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-5'
+          }
+        >
+          {filtered.map((tpl, idx) => (
+            <TemplateCard
+              key={tpl.id}
+              tpl={tpl}
+              mode={mode}
+              language={language}
+              pageFormat={pageFormat}
+              isSelected={tpl.id === selectedTemplateId}
+              thumbWidth={thumbWidth}
+              thumbHeight={thumbHeight}
+              thumbScale={thumbScale}
+              measureRef={idx === 0 ? firstThumbRef : undefined}
+              customization={galleryCustomization}
+              cv={previewCV}
+              biodata={getThumbnailBiodata(tpl.id)}
+              jobApp={previewJobApp}
+              officeLetter={previewOfficeLetter}
+              poster={tpl.category === 'tuition' ? samplePosterTuition : samplePosterTolet}
+              invoice={previewInvoice}
+              onUseTemplate={handleUseTemplate}
+              onOpenPreview={openPreview}
+              onInspectInvoiceCode={onInspectInvoiceCode ? handleCodeInspect : undefined}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Template Preview & Full-Screen Modal */}
       {previewTemplate && (
         <div
-          className={`fixed inset-0 z-50 bg-[#1a1815]/80 backdrop-blur-sm flex items-center justify-center ${
+          className={`fixed inset-0 z-50 bg-[#1a1816]/75 backdrop-blur-xs flex items-center justify-center ${
             isFullscreen ? 'p-0' : 'p-2 sm:p-5'
           }`}
           role="dialog"
@@ -628,50 +810,49 @@ export function TemplateGallery({
           onClick={() => setPreviewTemplateId(null)}
         >
           <div
-            className={`bg-[#fffdf8] border border-[#24211d]/30 shadow-2xl flex flex-col overflow-hidden ${
+            className={`bg-white border border-[#e5e0d8] shadow-2xl flex flex-col overflow-hidden ${
               isFullscreen
                 ? 'w-screen h-screen rounded-none'
-                : 'w-full max-w-6xl h-[92vh] rounded-2xl'
+                : 'w-full max-w-6xl h-[92dvh] rounded-2xl'
             }`}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="px-3.5 sm:px-5 py-3 border-b border-[#3a3630]/20 bg-[#faf7f0] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+            <div className="px-4 sm:px-5 py-3 border-b border-[#e5e0d8] bg-[#f8f6f1] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className="w-3 h-3 rounded-full shrink-0 border border-black/15"
+                  className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/15"
                   style={{ backgroundColor: previewTemplate.accent }}
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-sm sm:text-base font-bold text-[#24211d] truncate">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#1a1816] truncate">
                       {isBn ? previewTemplate.nameBn : previewTemplate.name}
                     </h2>
                     {previewIndex >= 0 && (
-                      <span className="text-[11px] font-semibold text-[#6f685e] bg-[#f3ede0] px-2 py-0.5 rounded-full shrink-0">
+                      <span className="text-xs text-[#635e56] tabular-nums shrink-0">
                         {isBn
                           ? `${toBanglaDigits(previewIndex + 1)} / ${toBanglaDigits(filtered.length)}`
                           : `${previewIndex + 1} / ${filtered.length}`}
                       </span>
                     )}
                   </div>
-                  <p className="hidden sm:block text-xs text-[#5c564d] truncate max-w-xl">
+                  <p className="hidden sm:block text-xs text-[#635e56] truncate max-w-xl">
                     {isBn ? previewTemplate.descriptionBn : previewTemplate.description}
                   </p>
                 </div>
               </div>
 
-              {/* Preview Controls: Page Format, Zoom, Full Screen, Close */}
               <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 {supportsPageFormatToggle && (
-                  <div className="hidden md:inline-flex p-0.5 bg-[#f3ede0] border border-[#3a3630]/35 rounded-lg">
+                  <div className="hidden md:inline-flex p-0.5 bg-[#f0ece4] border border-[#e5e0d8] rounded-lg">
                     <button
                       type="button"
                       onClick={() => onChangePageFormat('1-page')}
-                      className={`px-2.5 py-1 text-[11px] font-bold rounded-md cursor-pointer transition-colors ${
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                         pageFormat === '1-page'
-                          ? 'bg-[#24211d] text-[#fffdf8]'
-                          : 'text-[#5c564d] hover:text-[#24211d]'
+                          ? 'bg-white text-[#1a1816] shadow-xs'
+                          : 'text-[#635e56] hover:text-[#1a1816]'
                       }`}
                     >
                       {L.ui.onePageLabel}
@@ -679,10 +860,10 @@ export function TemplateGallery({
                     <button
                       type="button"
                       onClick={() => onChangePageFormat('2-page')}
-                      className={`px-2.5 py-1 text-[11px] font-bold rounded-md cursor-pointer transition-colors ${
+                      className={`px-2.5 py-1 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                         pageFormat === '2-page'
-                          ? 'bg-[#24211d] text-[#fffdf8]'
-                          : 'text-[#5c564d] hover:text-[#24211d]'
+                          ? 'bg-white text-[#1a1816] shadow-xs'
+                          : 'text-[#635e56] hover:text-[#1a1816]'
                       }`}
                     >
                       {L.ui.twoPageLabel}
@@ -690,7 +871,7 @@ export function TemplateGallery({
                   </div>
                 )}
 
-                <div className="inline-flex items-center bg-[#f3ede0] border border-[#3a3630]/35 rounded-lg p-0.5">
+                <div className="inline-flex items-center bg-[#f0ece4] border border-[#e5e0d8] rounded-lg p-0.5">
                   <button
                     type="button"
                     onClick={() =>
@@ -700,15 +881,15 @@ export function TemplateGallery({
                       })
                     }
                     title={isBn ? 'ছোট করুন' : 'Zoom out'}
-                    className="p-1.5 text-[#24211d] hover:bg-white/70 rounded-md cursor-pointer"
+                    className="p-1.5 text-[#1a1816] hover:bg-white rounded-md cursor-pointer"
                   >
                     <ZoomOut className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setPreviewZoom((z) => (z === 'fit' ? 1 : 'fit'))}
-                    className="px-2 py-1 text-[11px] font-bold text-[#24211d] hover:bg-white/70 rounded-md cursor-pointer min-w-[48px] text-center"
-                    title={isBn ? 'ফিট বা ১০০% করুন' : 'Toggle Fit / 100%'}
+                    className="px-2 py-1 text-xs font-semibold text-[#1a1816] hover:bg-white rounded-md cursor-pointer min-w-[46px] text-center tabular-nums"
+                    title={isBn ? 'ফিট বা ১০০%' : 'Toggle Fit / 100%'}
                   >
                     {previewZoom === 'fit'
                       ? isBn
@@ -725,7 +906,7 @@ export function TemplateGallery({
                       })
                     }
                     title={isBn ? 'বড় করুন' : 'Zoom in'}
-                    className="p-1.5 text-[#24211d] hover:bg-white/70 rounded-md cursor-pointer"
+                    className="p-1.5 text-[#1a1816] hover:bg-white rounded-md cursor-pointer"
                   >
                     <ZoomIn className="w-3.5 h-3.5" />
                   </button>
@@ -734,43 +915,22 @@ export function TemplateGallery({
                 <button
                   type="button"
                   onClick={() => setIsFullscreen((v) => !v)}
-                  title={
-                    isFullscreen
-                      ? isBn
-                        ? 'ফুলস্ক্রিন বন্ধ করুন'
-                        : 'Exit full screen'
-                      : isBn
-                      ? 'ফুলস্ক্রিন দেখুন'
-                      : 'Full screen'
-                  }
-                  className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    isFullscreen
-                      ? 'bg-[#24211d] text-[#fffdf8] border-[#24211d]'
-                      : 'bg-[#fffdf8] text-[#24211d] border-[#3a3630]/35 hover:border-[#24211d]'
-                  }`}
+                  title={isFullscreen ? 'Exit full screen' : 'Full screen'}
+                  className="hidden sm:inline-flex p-2 rounded-lg border border-[#e5e0d8] bg-white text-[#1a1816] hover:border-[#1a1816] cursor-pointer transition-colors"
                 >
                   {isFullscreen ? (
-                    <Minimize2 className="w-3.5 h-3.5" />
+                    <Minimize2 className="w-4 h-4" />
                   ) : (
-                    <Maximize2 className="w-3.5 h-3.5" />
+                    <Maximize2 className="w-4 h-4" />
                   )}
-                  <span className="hidden sm:inline">
-                    {isFullscreen
-                      ? isBn
-                        ? 'স্বাভাবিক'
-                        : 'Exit Full'
-                      : isBn
-                      ? 'ফুলস্ক্রিন'
-                      : 'Full Screen'}
-                  </span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setPreviewTemplateId(null)}
-                  title={isBn ? 'বন্ধ করুন' : 'Close preview'}
-                  aria-label={isBn ? 'বন্ধ করুন' : 'Close preview'}
-                  className="p-1.5 rounded-lg border border-[#3a3630]/35 bg-[#fffdf8] text-[#24211d] hover:bg-[#f3ede0] cursor-pointer"
+                  title={isBn ? 'বন্ধ করুন' : 'Close'}
+                  aria-label={isBn ? 'বন্ধ করুন' : 'Close'}
+                  className="p-2 rounded-lg border border-[#e5e0d8] bg-white text-[#1a1816] hover:bg-[#f0ece4] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -780,10 +940,10 @@ export function TemplateGallery({
             {/* Scrollable Preview Stage */}
             <div
               ref={previewStageRef}
-              className="flex-1 overflow-auto sketch-desk relative flex justify-center items-start py-5 sm:py-8 px-3 sm:px-6"
+              className="flex-1 overflow-auto studio-desk relative flex justify-center items-start py-5 sm:py-8 px-3 sm:px-6"
             >
               <div
-                className="relative shrink-0 shadow-[0_14px_40px_rgba(24,22,18,0.22)] border border-[#24211d]/15 bg-white"
+                className="relative shrink-0 shadow-[0_12px_36px_rgba(26,24,22,0.18)] ring-1 ring-black/8 bg-white"
                 style={{
                   width: `${Math.round(thumbWidth * effectivePreviewScale)}px`,
                   minHeight: `${Math.round(thumbHeight * effectivePreviewScale)}px`,
@@ -800,13 +960,17 @@ export function TemplateGallery({
                     mode={mode}
                     templateId={previewTemplate.id}
                     language={language}
-                    customization={{ ...customization, accentColor: '' }}
+                    customization={galleryCustomization}
                     pageFormat={pageFormat}
                     cv={previewCV}
                     biodata={getThumbnailBiodata(previewTemplate.id)}
                     jobApp={previewJobApp}
                     officeLetter={previewOfficeLetter}
-                    poster={getThumbnailPoster(previewTemplate.category)}
+                    poster={
+                      previewTemplate.category === 'tuition'
+                        ? samplePosterTuition
+                        : samplePosterTolet
+                    }
                     invoice={previewInvoice}
                   />
                 </div>
@@ -814,7 +978,7 @@ export function TemplateGallery({
             </div>
 
             {/* Modal Footer */}
-            <div className="px-3.5 sm:px-5 py-3 border-t border-[#3a3630]/20 bg-[#faf7f0] flex items-center justify-between gap-2.5 shrink-0">
+            <div className="px-4 sm:px-5 py-3 border-t border-[#e5e0d8] bg-[#f8f6f1] flex items-center justify-between gap-2.5 shrink-0 safe-bottom">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -822,7 +986,7 @@ export function TemplateGallery({
                   onClick={() => {
                     if (previewIndex > 0) setPreviewTemplateId(filtered[previewIndex - 1].id);
                   }}
-                  className="px-2.5 sm:px-3 py-2 text-xs font-bold rounded-lg border border-[#3a3630]/35 bg-[#fffdf8] text-[#24211d] hover:border-[#24211d] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#e5e0d8] bg-white text-[#1a1816] hover:border-[#1a1816] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
                   <span className="hidden sm:inline">{isBn ? 'আগেরটি' : 'Previous'}</span>
@@ -835,38 +999,25 @@ export function TemplateGallery({
                       setPreviewTemplateId(filtered[previewIndex + 1].id);
                     }
                   }}
-                  className="px-2.5 sm:px-3 py-2 text-xs font-bold rounded-lg border border-[#3a3630]/35 bg-[#fffdf8] text-[#24211d] hover:border-[#24211d] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-2 min-h-[40px] text-xs font-semibold rounded-lg border border-[#e5e0d8] bg-white text-[#1a1816] hover:border-[#1a1816] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1 cursor-pointer"
                 >
                   <span className="hidden sm:inline">{isBn ? 'পরেরটি' : 'Next'}</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelectTemplate(previewTemplate.id);
-                    setPreviewTemplateId(null);
-                  }}
-                  className="px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold rounded-lg border border-[#3a3630]/40 bg-[#fffdf8] text-[#24211d] hover:border-[#24211d] cursor-pointer"
-                >
-                  {isBn ? 'শুধু সিলেক্ট করুন' : 'Select'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const id = previewTemplate.id;
-                    setPreviewTemplateId(null);
-                    onSelectTemplate(id);
-                    onContinueToEditor(id);
-                  }}
-                  className="sketch-btn px-4 sm:px-5 py-2 text-xs sm:text-sm font-bold bg-[#1e5645] text-[#fffdf8] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <span>{isBn ? 'এই টেমপ্লেট ব্যবহার করুন' : 'Use This Template'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = previewTemplate.id;
+                  setPreviewTemplateId(null);
+                  handleUseTemplate(id);
+                }}
+                className="px-5 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold rounded-lg bg-[#164e3f] hover:bg-[#123f33] text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <span>{isBn ? 'এই টেমপ্লেট ব্যবহার করুন' : 'Use This Template'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </div>
