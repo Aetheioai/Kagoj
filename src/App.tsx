@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -36,21 +36,6 @@ import {
 } from './types/builder';
 import { LABELS } from './data/i18n';
 import {
-  SAMPLE_BIODATA_1P_BN,
-  SAMPLE_BIODATA_1P_EN,
-  SAMPLE_BIODATA_BN,
-  SAMPLE_BIODATA_EN,
-  SAMPLE_CV_1P_BN,
-  SAMPLE_CV_1P_EN,
-  SAMPLE_CV_BN,
-  SAMPLE_CV_EN,
-} from './data/samples';
-import {
-  SAMPLE_INVOICE_BN,
-  SAMPLE_INVOICE_EN,
-  getSampleForExtraMode,
-} from './data/extraSamples';
-import {
   buildCvAutofillForInvoice,
   buildCvAutofillForJobApp,
   buildCvAutofillForOfficeLetter,
@@ -69,17 +54,39 @@ import {
 import { exportElementToA4Pdf, exportElementToPng } from './utils/pdfExport';
 import { PencilLogoMark } from './components/SketchChrome';
 import { ModeStep } from './components/steps/ModeStep';
-import { CVSteps } from './components/steps/CVSteps';
-import { BiodataSteps } from './components/steps/BiodataSteps';
-import { JobAppSteps } from './components/steps/JobAppSteps';
-import { OfficeLetterSteps } from './components/steps/OfficeLetterSteps';
-import { PosterSteps } from './components/steps/PosterSteps';
-import { InvoiceSteps } from './components/steps/InvoiceSteps';
-import { TemplateGallery } from './components/TemplateGallery';
-import { CustomizePanel } from './components/CustomizePanel';
-import { A4PreviewPane } from './components/A4PreviewPane';
 import { DocumentRenderer } from './components/DocumentRenderer';
-import { InvoiceCodeModal } from './components/InvoiceCodeModal';
+
+// Heavy editor/gallery surfaces are code-split: they load only when their
+// stage is reached, keeping them out of the initial bundle. Sample datasets
+// are likewise imported on demand (see handleLoadSample).
+const CVSteps = lazy(() => import('./components/steps/CVSteps').then((m) => ({ default: m.CVSteps })));
+const BiodataSteps = lazy(() =>
+  import('./components/steps/BiodataSteps').then((m) => ({ default: m.BiodataSteps }))
+);
+const JobAppSteps = lazy(() =>
+  import('./components/steps/JobAppSteps').then((m) => ({ default: m.JobAppSteps }))
+);
+const OfficeLetterSteps = lazy(() =>
+  import('./components/steps/OfficeLetterSteps').then((m) => ({ default: m.OfficeLetterSteps }))
+);
+const PosterSteps = lazy(() =>
+  import('./components/steps/PosterSteps').then((m) => ({ default: m.PosterSteps }))
+);
+const InvoiceSteps = lazy(() =>
+  import('./components/steps/InvoiceSteps').then((m) => ({ default: m.InvoiceSteps }))
+);
+const TemplateGallery = lazy(() =>
+  import('./components/TemplateGallery').then((m) => ({ default: m.TemplateGallery }))
+);
+const CustomizePanel = lazy(() =>
+  import('./components/CustomizePanel').then((m) => ({ default: m.CustomizePanel }))
+);
+const A4PreviewPane = lazy(() =>
+  import('./components/A4PreviewPane').then((m) => ({ default: m.A4PreviewPane }))
+);
+const InvoiceCodeModal = lazy(() =>
+  import('./components/InvoiceCodeModal').then((m) => ({ default: m.InvoiceCodeModal }))
+);
 
 import privacyLockImg from './assets/images/sketch_privacy_lock_1795659050240.jpg';
 
@@ -230,6 +237,7 @@ export default function App() {
   const [showPrivacyModal, setShowPrivacyModal] = useState<boolean>(false);
   const [showClearConfirm, setShowClearConfirm] = useState<boolean>(false);
   const [codeModalTemplateId, setCodeModalTemplateId] = useState<string | null>(null);
+  const [invoiceCodeSample, setInvoiceCodeSample] = useState<InvoiceData | null>(null);
   const [exportSurface, setExportSurface] = useState<ExportSurface>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [isExportingPng, setIsExportingPng] = useState<boolean>(false);
@@ -531,60 +539,81 @@ export default function App() {
     });
   }, []);
 
-  const handleLoadSample = () => {
-    setWorkspace((prev) => {
-      if (prev.mode === 'cv') {
-        const sample =
-          prev.cvFormat === '1-page'
-            ? prev.language === 'bn'
-              ? SAMPLE_CV_1P_BN
-              : SAMPLE_CV_1P_EN
-            : prev.language === 'bn'
-            ? SAMPLE_CV_BN
-            : SAMPLE_CV_EN;
-        return { ...prev, cv: structuredClone(sample) };
+  const openInvoiceCodeModal = useCallback(
+    (tplId: string) => {
+      setCodeModalTemplateId(tplId);
+      if (!hasAnyInvoiceData(workspace.invoice)) {
+        // Sample invoice data loads on demand instead of in the initial bundle.
+        void import('./data/extraSamples')
+          .then((m) =>
+            setInvoiceCodeSample(workspace.language === 'bn' ? m.SAMPLE_INVOICE_BN : m.SAMPLE_INVOICE_EN)
+          )
+          .catch(() => undefined);
       }
-      if (prev.mode === 'biodata') {
-        const sample =
-          prev.biodataFormat === '1-page'
-            ? prev.language === 'bn'
-              ? SAMPLE_BIODATA_1P_BN
-              : SAMPLE_BIODATA_1P_EN
-            : prev.language === 'bn'
-            ? SAMPLE_BIODATA_BN
-            : SAMPLE_BIODATA_EN;
-        return {
-          ...prev,
-          biodata: {
-            ...structuredClone(sample),
-            invocationPreset: prev.biodata.invocationPreset,
-          },
-        };
+    },
+    [workspace.invoice, workspace.language]
+  );
+
+  const handleLoadSample = async () => {
+    const current = workspace;
+    try {
+      if (current.mode === 'cv' || current.mode === 'biodata') {
+        const samples = await import('./data/samples');
+        if (current.mode === 'cv') {
+          const sample =
+            current.cvFormat === '1-page'
+              ? current.language === 'bn'
+                ? samples.SAMPLE_CV_1P_BN
+                : samples.SAMPLE_CV_1P_EN
+              : current.language === 'bn'
+              ? samples.SAMPLE_CV_BN
+              : samples.SAMPLE_CV_EN;
+          setWorkspace((prev) => ({ ...prev, cv: structuredClone(sample) }));
+        } else {
+          const sample =
+            current.biodataFormat === '1-page'
+              ? current.language === 'bn'
+                ? samples.SAMPLE_BIODATA_1P_BN
+                : samples.SAMPLE_BIODATA_1P_EN
+              : current.language === 'bn'
+              ? samples.SAMPLE_BIODATA_BN
+              : samples.SAMPLE_BIODATA_EN;
+          setWorkspace((prev) => ({
+            ...prev,
+            biodata: {
+              ...structuredClone(sample),
+              invocationPreset: prev.biodata.invocationPreset,
+            },
+          }));
+        }
+      } else {
+        const { getSampleForExtraMode } = await import('./data/extraSamples');
+        if (current.mode === 'job_app') {
+          setWorkspace((prev) => ({
+            ...prev,
+            jobApp: getSampleForExtraMode('job_app', prev.language) as JobAppData,
+          }));
+        } else if (current.mode === 'office_letter') {
+          setWorkspace((prev) => ({
+            ...prev,
+            officeLetter: getSampleForExtraMode('office_letter', prev.language) as OfficeLetterData,
+          }));
+        } else if (current.mode === 'poster') {
+          setWorkspace((prev) => ({
+            ...prev,
+            poster: getSampleForExtraMode('poster', prev.language) as PosterData,
+          }));
+        } else {
+          setWorkspace((prev) => ({
+            ...prev,
+            invoice: getSampleForExtraMode('invoice', prev.language) as InvoiceData,
+          }));
+        }
       }
-      if (prev.mode === 'job_app') {
-        return {
-          ...prev,
-          jobApp: getSampleForExtraMode('job_app', prev.language) as JobAppData,
-        };
-      }
-      if (prev.mode === 'office_letter') {
-        return {
-          ...prev,
-          officeLetter: getSampleForExtraMode('office_letter', prev.language) as OfficeLetterData,
-        };
-      }
-      if (prev.mode === 'poster') {
-        return {
-          ...prev,
-          poster: getSampleForExtraMode('poster', prev.language) as PosterData,
-        };
-      }
-      return {
-        ...prev,
-        invoice: getSampleForExtraMode('invoice', prev.language) as InvoiceData,
-      };
-    });
-    notify(isBn ? 'নমুনা তথ্য লোড হয়েছে।' : 'Bangladeshi sample data loaded.');
+      notify(isBn ? 'নমুনা তথ্য লোড হয়েছে।' : 'Bangladeshi sample data loaded.');
+    } catch {
+      notify(isBn ? 'নমুনা লোড করা যায়নি।' : 'Could not load sample data.', 'err');
+    }
   };
 
   const handleFillJobAppFromCv = () => {
@@ -1104,6 +1133,18 @@ export default function App() {
         {/* STAGE 2: 119-TEMPLATE GALLERY */}
         {stage === 'templates' && (
           <main className="flex-1">
+            <Suspense
+              fallback={
+                <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-8" aria-hidden="true">
+                  <div className="h-9 w-64 bg-[#f0ece4] rounded-lg animate-pulse mb-6" />
+                  <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div key={i} className="aspect-[794/1123] bg-white border border-[#e5e0d8] rounded-xl animate-pulse" />
+                    ))}
+                  </div>
+                </div>
+              }
+            >
             <TemplateGallery
               mode={workspace.mode}
               pageFormat={activeFormat}
@@ -1119,7 +1160,7 @@ export default function App() {
               onSelectTemplate={handleSelectTemplate}
               onChangePageFormat={setPageFormat}
               onChangePosterAspectRatio={setPosterAspectRatio}
-              onInspectInvoiceCode={(tplId) => setCodeModalTemplateId(tplId)}
+              onInspectInvoiceCode={openInvoiceCodeModal}
               onBackToPurpose={() => goToStage('purpose')}
               onContinueToEditor={(chosenId) => {
                 if (chosenId) handleSelectTemplate(chosenId);
@@ -1127,6 +1168,7 @@ export default function App() {
                 goToStage('editor', 0);
               }}
             />
+            </Suspense>
           </main>
         )}
 
@@ -1195,6 +1237,15 @@ export default function App() {
 
               {/* Active Form Body */}
               <div className="flex-1 px-4 sm:px-7 py-6 min-w-0">
+                <Suspense
+                  fallback={
+                    <div className="space-y-3 animate-pulse" aria-hidden="true">
+                      <div className="h-10 bg-[#f0ece4] rounded-lg" />
+                      <div className="h-10 bg-[#f0ece4] rounded-lg" />
+                      <div className="h-24 bg-[#f5f2eb] rounded-lg" />
+                    </div>
+                  }
+                >
                 {safeEditorStep < customizeStepIndex && workspace.mode === 'cv' && (
                   <CVSteps
                     step={safeEditorStep + 1}
@@ -1292,6 +1343,7 @@ export default function App() {
                     }
                   />
                 )}
+                </Suspense>
               </div>
 
               {/* Clean Inline Form Step Footer */}
@@ -1391,6 +1443,11 @@ export default function App() {
                 mobilePane === 'edit' ? 'hidden lg:flex' : 'flex'
               }`}
             >
+              <Suspense
+                fallback={
+                  <div className="m-4 aspect-[794/1123] bg-white border border-[#e5e0d8] rounded-lg animate-pulse" aria-hidden="true" />
+                }
+              >
               <A4PreviewPane
                 mode={workspace.mode}
                 pageFormat={activeFormat}
@@ -1406,7 +1463,7 @@ export default function App() {
                 customization={activeCustomization}
                 onChangePageFormat={setPageFormat}
                 onChangePosterAspectRatio={setPosterAspectRatio}
-                onOpenInvoiceCode={() => setCodeModalTemplateId(workspace.invoiceTemplateId)}
+                onOpenInvoiceCode={() => openInvoiceCodeModal(workspace.invoiceTemplateId)}
                 onOpenTemplates={() => goToStage('templates')}
                 onOpenCustomize={() => {
                   switchMobilePane('edit');
@@ -1414,6 +1471,7 @@ export default function App() {
                 }}
                 onLoadSample={handleLoadSample}
               />
+              </Suspense>
             </aside>
           </div>
         )}
@@ -1515,6 +1573,10 @@ export default function App() {
                   <img
                     src={PRIVACY_ILLUS_SRC}
                     alt="Private local notebook padlock"
+                    width={256}
+                    height={256}
+                    loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-contain mix-blend-multiply"
                   />
@@ -1631,14 +1693,13 @@ export default function App() {
 
         {/* Cash Memo / Invoice Template Code Modal */}
         {codeModalTemplateId && (
+          <Suspense fallback={null}>
           <InvoiceCodeModal
             templateId={codeModalTemplateId}
             data={
               hasAnyInvoiceData(workspace.invoice)
                 ? workspace.invoice
-                : isBn
-                ? SAMPLE_INVOICE_BN
-                : SAMPLE_INVOICE_EN
+                : invoiceCodeSample ?? workspace.invoice
             }
             language={workspace.language}
             customization={workspace.invoiceStyle}
@@ -1648,6 +1709,7 @@ export default function App() {
             }}
             onClose={() => setCodeModalTemplateId(null)}
           />
+          </Suspense>
         )}
       </div>
 

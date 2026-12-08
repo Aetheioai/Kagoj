@@ -1,7 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Check, Crop, Eye, EyeOff, Trash2, Upload } from 'lucide-react';
 import { AppMode, DocCustomization, DocLanguage } from '../types/builder';
-import { PhotoEditorModal } from './PhotoEditorModal';
+// Loaded only when a photo is actually opened in the editor (51 KB chunk),
+// instead of shipping it in the initial bundle via PencilLogoMark's module.
+const LazyPhotoEditorModal = lazy(() =>
+  import('./PhotoEditorModal').then((m) => ({ default: m.PhotoEditorModal }))
+);
 
 export function PencilLogoMark({ className = 'w-7 h-7' }: { className?: string }) {
   return (
@@ -344,7 +348,8 @@ export function PhotoUploader({
       </div>
 
       {editorSrc && (
-        <PhotoEditorModal
+        <Suspense fallback={null}>
+          <LazyPhotoEditorModal
           imageSrc={editorSrc}
           language={language}
           mode={mode}
@@ -357,7 +362,8 @@ export function PhotoUploader({
             onChangePhotoShape?.(nextShape);
             setEditorSrc(null);
           }}
-        />
+          />
+        </Suspense>
       )}
     </>
   );

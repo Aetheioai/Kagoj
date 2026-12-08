@@ -1,37 +1,37 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
     base: './',
-    plugins: [
-      react(),
-      tailwindcss(),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
-      {
-        name: 'copy-unbundled-src-assets',
-        apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
-        },
-      },
-    ],
+    plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
+      },
+    },
+    build: {
+      target: 'es2020',
+      cssCodeSplit: true,
+      // Stable vendor chunk: React/lucide code keeps its hash across app
+      // deploys, so returning visitors do not re-download it every release.
+      // (The previous copy-src-assets plugin duplicated every image into
+      // dist/src/assets/ even though nothing references those URLs.)
+      rolldownOptions: {
+        output: {
+          manualChunks: (moduleId: string) => {
+            if (moduleId.includes('node_modules/lucide-react')) return 'icons';
+            if (
+              moduleId.includes('node_modules/react') ||
+              moduleId.includes('node_modules/scheduler')
+            ) {
+              return 'vendor';
+            }
+            return undefined;
+          },
+        },
       },
     },
     server: {

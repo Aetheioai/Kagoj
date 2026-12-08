@@ -375,6 +375,11 @@ export function TemplateGallery({
   const [previewZoom, setPreviewZoom] = useState<'fit' | number>('fit');
   const [fitScale, setFitScale] = useState<number>(0.85);
   const [thumbScale, setThumbScale] = useState<number>(0.3);
+  // Incremental rendering: only the first page of template cards (each a full
+  // 794px A4 DOM scaled down) mounts up front; more load as you scroll.
+  const GALLERY_PAGE_SIZE = 12;
+  const [visibleCount, setVisibleCount] = useState<number>(GALLERY_PAGE_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const previewStageRef = useRef<HTMLDivElement>(null);
   const firstThumbRef = useRef<HTMLDivElement | null>(null);
 
@@ -404,6 +409,37 @@ export function TemplateGallery({
       );
     });
   }, [templates, activeCategory, searchQuery]);
+
+  useEffect(() => {
+    setVisibleCount(GALLERY_PAGE_SIZE);
+  }, [mode, activeCategory, searchQuery, pageFormat]);
+
+  const visibleTemplates = useMemo(
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
+  );
+
+  // Load the next page of cards when the sentinel nears the viewport.
+  // Re-observes on visibleCount change so a still-visible sentinel keeps loading.
+  useEffect(() => {
+    if (visibleCount >= filtered.length) return;
+    const el = loadMoreRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisibleCount(filtered.length);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((c) => Math.min(filtered.length, c + GALLERY_PAGE_SIZE));
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [visibleCount, filtered.length]);
 
   // Stable customization object for gallery thumbnails (clears custom accent so each template shows native palette)
   const galleryCustomization = useMemo<DocCustomization>(
@@ -536,7 +572,7 @@ export function TemplateGallery({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [thumbWidth, filtered.length, isWidePoster]);
+  }, [thumbWidth, filtered.length, visibleCount, isWidePoster]);
 
   const previewIndex = useMemo(
     () => (previewTemplateId ? filtered.findIndex((t) => t.id === previewTemplateId) : -1),
@@ -771,7 +807,7 @@ export function TemplateGallery({
               : 'grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 sm:gap-5'
           }
         >
-          {filtered.map((tpl, idx) => (
+          {visibleTemplates.map((tpl, idx) => (
             <TemplateCard
               key={tpl.id}
               tpl={tpl}
@@ -795,6 +831,23 @@ export function TemplateGallery({
               onInspectInvoiceCode={onInspectInvoiceCode ? handleCodeInspect : undefined}
             />
           ))}
+        </div>
+      )}
+
+      {/* Load-more sentinel + button (progressive gallery rendering) */}
+      {visibleCount < filtered.length && (
+        <div ref={loadMoreRef} className="flex justify-center pt-1 pb-2">
+          <button
+            type="button"
+            onClick={() =>
+              setVisibleCount((c) => Math.min(filtered.length, c + GALLERY_PAGE_SIZE))
+            }
+            className="px-5 py-2.5 min-h-[42px] text-xs sm:text-sm font-semibold rounded-lg bg-white text-[#1a1816] border border-[#e5e0d8] hover:border-[#1a1816] cursor-pointer transition-colors"
+          >
+            {isBn
+              ? `আরো টেমপ্লেট দেখুন (${toBanglaDigits(filtered.length - visibleCount)})`
+              : `Load more templates (${filtered.length - visibleCount} more)`}
+          </button>
         </div>
       )}
 

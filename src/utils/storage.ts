@@ -15,13 +15,14 @@ import {
   PosterData,
   WorkspaceState,
 } from '../types/builder';
-import { EMPTY_BIODATA, EMPTY_CV } from '../data/samples';
 import {
+  EMPTY_BIODATA,
+  EMPTY_CV,
   EMPTY_INVOICE,
   EMPTY_JOB_APP,
   EMPTY_OFFICE_LETTER,
   EMPTY_POSTER,
-} from '../data/extraSamples';
+} from '../data/empty';
 
 const STORAGE_KEY = 'kagoj_bd_workspace_v1';
 

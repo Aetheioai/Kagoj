@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowRight, FileEdit, FileText, Files, Lock } from 'lucide-react';
 import { AppMode, DocLanguage, PageFormat } from '../../types/builder';
-import { getTemplatesForMode } from '../../data/templates';
+import { TEMPLATE_COUNTS } from '../../data/templateCounts';
 import { toBanglaDigits } from '../../utils/storage';
 
 import cvIllusImg from '../../assets/images/sketch_cv_workbook_1795659049299.jpg';
@@ -225,7 +225,7 @@ export function ModeStep({
         {visibleCards.map((card) => {
           const isCurrent = mode === card.id;
           const hasDraft = Boolean(draftModes[card.id]);
-          const tplCount = getTemplatesForMode(card.id).length;
+          const tplCount = TEMPLATE_COUNTS[card.id];
 
           return (
             <article
@@ -250,7 +250,10 @@ export function ModeStep({
                 <img
                   src={card.img}
                   alt={card.alt}
+                  width={640}
+                  height={478}
                   loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className={
                     card.imgCover

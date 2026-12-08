@@ -5,38 +5,15 @@ import {
   OfficeLetterData,
   PosterData,
 } from '../types/builder';
+import { EMPTY_INVOICE, EMPTY_JOB_APP, EMPTY_OFFICE_LETTER, EMPTY_POSTER } from './empty';
+
+export { EMPTY_INVOICE, EMPTY_JOB_APP, EMPTY_OFFICE_LETTER, EMPTY_POSTER };
 
 const TODAY_ISO = new Date().toISOString().slice(0, 10);
 
 // =========================================================================
 // 1. JOB APPLICATION & COVER LETTER — EMPTY, SAMPLES & 6 PRESETS
 // =========================================================================
-export const EMPTY_JOB_APP: JobAppData = {
-  presetKey: 'bank_mto',
-  date: TODAY_ISO,
-  referenceNo: '',
-  senderName: '',
-  senderTitle: '',
-  senderPhone: '',
-  senderEmail: '',
-  senderAddress: '',
-  senderPortfolio: '',
-  recipientLabel: 'To',
-  recipientName: '',
-  recipientTitle: '',
-  organization: '',
-  organizationAddress: '',
-  subject: '',
-  salutation: 'Dear Sir / Madam,',
-  openingParagraph: '',
-  bodyParagraph: '',
-  closingParagraph: '',
-  signOff: 'Sincerely yours,',
-  signatureName: '',
-  signatureImage: '',
-  enclosures: '',
-  customSections: [],
-};
 
 export const SAMPLE_JOB_APP_EN: JobAppData = {
   presetKey: 'bank_mto',
@@ -294,33 +271,6 @@ export const JOB_APP_PRESETS: JobAppPreset[] = [
 // =========================================================================
 // 2. OFFICE LETTERS & FORMAL APPLICATIONS — EMPTY, SAMPLES & 8 PRESETS
 // =========================================================================
-export const EMPTY_OFFICE_LETTER: OfficeLetterData = {
-  presetKey: 'leave',
-  orgHeaderName: '',
-  orgHeaderSub: '',
-  orgLogo: '',
-  showLogo: false,
-  memoNo: '',
-  date: TODAY_ISO,
-  recipientLabel: 'To',
-  recipientTitle: '',
-  organization: '',
-  organizationAddress: '',
-  throughLine: '',
-  subject: '',
-  salutation: 'Dear Sir / Madam,',
-  bodyText: '',
-  signOff: 'Yours obediently,',
-  senderName: '',
-  senderDesignation: '',
-  senderIdOrDept: '',
-  senderPhone: '',
-  senderEmail: '',
-  senderAddress: '',
-  signatureImage: '',
-  ccList: '',
-  customSections: [],
-};
 
 export const SAMPLE_OFFICE_LETTER_EN: OfficeLetterData = {
   presetKey: 'leave',
@@ -590,28 +540,6 @@ export const OFFICE_LETTER_PRESETS: OfficeLetterPreset[] = [
 // =========================================================================
 // 3. TO-LET & PRIVATE TUITION POSTERS — EMPTY, SAMPLES & PRESETS
 // =========================================================================
-export const EMPTY_POSTER: PosterData = {
-  kind: 'tolet',
-  badgeText: '',
-  headline: '',
-  subHeadline: '',
-  priceLabel: '',
-  priceAmount: '',
-  priceNote: '',
-  photo: '',
-  showPhoto: false,
-  details: [],
-  featuresTitle: '',
-  features: '',
-  addressTitle: '',
-  address: '',
-  contactLabel: '',
-  contactName: '',
-  contactPhone: '',
-  contactNote: '',
-  tearOffLabel: '',
-  customSections: [],
-};
 
 export const SAMPLE_POSTER_TOLET_EN: PosterData = {
   kind: 'tolet',
@@ -732,44 +660,6 @@ export const SAMPLE_POSTER_TUITION_BN: PosterData = {
 // =========================================================================
 // 4. INVOICE, CASH MEMO & QUOTATION — EMPTY, SAMPLES & PRESETS
 // =========================================================================
-export const EMPTY_INVOICE: InvoiceData = {
-  docKind: 'cash_memo',
-  customDocTitle: '',
-  businessName: '',
-  businessTagline: '',
-  businessAddress: '',
-  businessPhone: '',
-  businessEmail: '',
-  businessWebsite: '',
-  businessRegNo: '',
-  logo: '',
-  showLogo: true,
-  invoiceNo: 'INV-2026-001',
-  date: TODAY_ISO,
-  dueDate: '',
-  orderRef: '',
-  clientName: '',
-  clientCompany: '',
-  clientPhone: '',
-  clientAddress: '',
-  items: [],
-  discountType: 'fixed',
-  discountValue: 0,
-  vatPercent: 0,
-  shippingCharge: 0,
-  advancePaid: 0,
-  takaWordsOverride: '',
-  bkashNumber: '',
-  nagadNumber: '',
-  rocketNumber: '',
-  bankDetails: '',
-  notes: '',
-  terms: '',
-  authorizedName: '',
-  authorizedTitle: '',
-  signatureImage: '',
-  customSections: [],
-};
 
 export const SAMPLE_INVOICE_EN: InvoiceData = {
   docKind: 'invoice',
